@@ -15,7 +15,7 @@ cols = {
     "rpm": "Engine speed (rpm)", "ect": "Coolant temp (°F)", "iat": "Intake air temp (°F)",
     "map": "MAP (manifold pressure) (psi)", "o2": "Upstream O2 sensor (V)", "o2s": "Upstream O2 state",
     "spk": "Spark advance (deg)", "iac": "Target IAC position (steps)", "mph": "Vehicle speed (mph)",
-    "ltft": "Long-term fuel trim (%)", "tps": "Throttle position sensor (V)", "bat": "Battery voltage (V)",
+    "ltft": "Long-term fuel trim (counts from 128)", "tps": "Throttle position sensor (V)", "bat": "Battery voltage (V)",
 }
 extra = [k for k in rows[0] if k.startswith("PID ")]
 

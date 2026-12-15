@@ -13,16 +13,20 @@ SPEED_SCALE = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
 C = {
     "t": "elapsed_s", "rpm": "Engine speed (rpm)", "mph": "Vehicle speed (mph)", "tps": "Throttle position sensor (V)",
     "map": "MAP (manifold pressure) (psi)", "o2": "Upstream O2 sensor (V)", "o2s": "Upstream O2 state",
-    "spk": "Spark advance (deg)", "ltft": "Long-term fuel trim (%)", "ect": "Coolant temp (°F)", "iac": "Target IAC position (steps)",
+    "spk": "Spark advance (deg)", "ltft": "Long-term fuel trim (counts from 128)", "ect": "Coolant temp (°F)", "iac": "Target IAC position (steps)",
 }
 data = []
 for r in rows:
     try:
-        d = {k: (r[v] if k == "o2s" else float(r[v])) for k, v in C.items()}
+        # O2 state is only in an --all log. A normal live-data log still has the voltage.
+        d = {k: (r.get(v, "") if k == "o2s" else float(r[v])) for k, v in C.items()}
         d["mph"] *= SPEED_SCALE
         data.append(d)
     except (ValueError, KeyError):
         pass
+
+if not data:
+    sys.exit(f"No usable rows in {sys.argv[1]}. This report needs a live-data log with rpm, speed, O2 and fuel trim.")
 
 print(f"{len(data)} usable rows, {data[0]['t']:.0f}–{data[-1]['t']:.0f} s, "
       f"coolant {min(d['ect'] for d in data):.0f}–{max(d['ect'] for d in data):.0f} °F")
@@ -54,7 +58,7 @@ def band(name, sel):
     print(f"  rpm {avg('rpm'):.0f}  tps {avg('tps'):.2f} V  MAP {avg('map'):.2f} psi (vacuum {14.7 - avg('map'):.1f} psi)  spark {avg('spk'):.1f}°")
     print(f"  O2 mean {sum(o2)/len(o2):.2f} V, min {min(o2):.2f}, max {max(o2):.2f}; rich {100*rich/len(o2):.0f}%, lean {100*lean/len(o2):.0f}%, "
           f"crossings {cross} ({60*cross/secs:.0f}/min at ~1.5 samples/s)" if secs else "")
-    print(f"  LTFT {min(d['ltft'] for d in ds):.1f}–{max(d['ltft'] for d in ds):.1f} %")
+    print(f"  LTFT {min(d['ltft'] for d in ds):.1f}–{max(d['ltft'] for d in ds):.1f} counts from 128")
 
 
 band("Stopped / idle (0 mph)", lambda d: d["mph"] == 0)
