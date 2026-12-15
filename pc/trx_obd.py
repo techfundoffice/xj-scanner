@@ -26,6 +26,7 @@ neither an adapter nor a vehicle. Horsepower is not an OBD reading. Transmission
 fluid temperature is not a standard Mode 01 PID; no enhanced address is used.
 """
 
+import math
 import time
 
 from xj_protocol import LinkError, hexs
@@ -205,32 +206,58 @@ def _pct_byte(pct):
 
 
 class TruckModel:
-    """A 6.2L supercharged Hemi on a repeating 30 s loop: pull, cruise, idle.
+    """A 6.2L supercharged Hemi on a repeating 90 s loop.
 
+    Loop structure (seconds within the loop):
+      0–10   Normal pull (rich, stable — no alert)
+      10–22  Highway cruise
+      22–30  Closed-throttle idle
+      30–60  Second pull with lean excursion mid-pull (alerts SHOULD fire)
+      60–70  Cruise recovery
+      70–90  Idle / decel
+
+    Deterministic when seeded via ``seed``. The XJ model is not changed.
     Values are engineering units, then encoded with the SAE formulas so the
     decoder is what the UI actually runs. The two stored codes are fake.
+
+    The lean excursion in the second pull is intentional demo content. It
+    fires all three heuristic rules (A: trim, B: lambda, C: timing pull) so
+    the graph and banner show something within the first 120 s of DEMO.
     """
 
-    def __init__(self):
+    # Total loop length in simulated seconds
+    LOOP_S = 90
+
+    def __init__(self, seed=42):
         self.t0 = time.monotonic()
         self.services = []  # every service byte that actually reached the model
+        self._seed = seed
 
     def scene(self):
-        phase = (time.monotonic() - self.t0) % 30
-        baro = 99  # kPa
-        if phase < 12:
-            u = phase / 12
-            boost = 4 + 7 * u
+        phase = (time.monotonic() - self.t0) % self.LOOP_S
+        return self._scene_at(phase)
+
+    def scene_at(self, phase):
+        """Return scene dict for a given phase within the loop (0..LOOP_S). Public for tests."""
+        return self._scene_at(phase % self.LOOP_S)
+
+    def _scene_at(self, phase):  # noqa: PLR0912
+        baro = 99  # kPa, sea-level-ish
+
+        # --- 0–10 s: normal pull (healthy, rich, no alerts) ----------------
+        if phase < 10:
+            u = phase / 10
+            boost = 5 + 6 * u
             return {
-                "rpm": 2200 + 2200 * u,
-                "mph": 45 + 30 * u,
+                "rpm": 2500 + 1800 * u,
+                "mph": 40 + 35 * u,
                 "coolant_f": 198,
-                "iat_f": 115 + 25 * u,
-                "load": 50 + 40 * u,
-                "throttle": 40 + 45 * u,
+                "iat_f": 110 + 20 * u,
+                "load": 60 + 30 * u,
+                "throttle": 50 + 35 * u,
                 "boost": boost,
                 "baro": baro,
-                "timing": 18 - 4 * u,
+                "timing": 20 - 3 * u,
                 "stft1": 2.0,
                 "ltft1": 4.7,
                 "stft2": -1.5,
@@ -239,30 +266,190 @@ class TruckModel:
                 "lambda2": 0.88,
                 "o2v1": 0.78,
                 "o2v2": 0.74,
-                "fuel": 62,
+                "fuel": 63,
                 "volts": 14.3,
                 "oil_f": 230,
                 "ambient_f": 78,
-                "maf": 80 + 140 * u,
+                "maf": 90 + 130 * u,
             }
+
+        # --- 10–22 s: highway cruise (closed-loop, stable) -----------------
         if phase < 22:
             return {
                 "rpm": 1750, "mph": 68, "coolant_f": 196, "iat_f": 108,
                 "load": 38, "throttle": 22, "boost": 2.4, "baro": baro,
                 "timing": 24, "stft1": 0.8, "ltft1": 4.7, "stft2": -0.4, "ltft2": 1.6,
                 "lambda1": 1.00, "lambda2": 1.01, "o2v1": 0.45, "o2v2": 0.48,
-                "fuel": 62, "volts": 14.2, "oil_f": 226, "ambient_f": 78, "maf": 45,
+                "fuel": 63, "volts": 14.2, "oil_f": 226, "ambient_f": 78, "maf": 45,
             }
-        # Closed-throttle idle: the blower is upstream of a shut blade, so the
-        # manifold is in vacuum and boost comes out negative.
-        rich = int(phase * 2) % 2 == 0
+
+        # --- 22–30 s: closed-throttle idle (vacuum, blower upstream) -------
+        if phase < 30:
+            rich = int((time.monotonic() - self.t0) * 2) % 2 == 0
+            return {
+                "rpm": 740, "mph": 0, "coolant_f": 194, "iat_f": 100,
+                "load": 18, "throttle": 4.5, "boost": -10.2, "baro": baro,
+                "timing": 14, "stft1": -1.2, "ltft1": 4.7, "stft2": 0.6, "ltft2": 1.6,
+                "lambda1": 0.98 if rich else 1.03, "lambda2": 0.99 if rich else 1.02,
+                "o2v1": 0.80 if rich else 0.12, "o2v2": 0.76 if rich else 0.15,
+                "fuel": 63, "volts": 14.1, "oil_f": 220, "ambient_f": 78, "maf": 8,
+            }
+
+        # --- 30–60 s: second pull with lean excursion -----------------------
+        # Sub-phases within [30, 60):
+        #   30–35  ramp-up (normal, rich)
+        #   35–45  peak boost — mid-pull lean excursion (all 3 rules fire)
+        #   45–55  trailing boost (recovering to rich)
+        #   55–60  throttle-off / decel
+        p2 = phase - 30
+        if p2 < 5:
+            # ramp-up: healthy
+            u = p2 / 5
+            boost = 3 + 8 * u
+            return {
+                "rpm": 2200 + 1500 * u,
+                "mph": 30 + 40 * u,
+                "coolant_f": 198,
+                "iat_f": 112 + 18 * u,
+                "load": 55 + 35 * u,
+                "throttle": 45 + 40 * u,
+                "boost": boost,
+                "baro": baro,
+                "timing": 20 - 2 * u,
+                "stft1": 1.5,
+                "ltft1": 4.7,
+                "stft2": -1.0,
+                "ltft2": 1.6,
+                "lambda1": 0.87,
+                "lambda2": 0.89,
+                "o2v1": 0.76,
+                "o2v2": 0.72,
+                "fuel": 62,
+                "volts": 14.3,
+                "oil_f": 232,
+                "ambient_f": 78,
+                "maf": 100 + 100 * u,
+            }
+
+        if p2 < 15:
+            # Peak boost + lean excursion.
+            # All three rules fire here:
+            #   Rule A: STFT1 + LTFT1 = 10 + 7 = 17 % (>= LEAN_TRIM_PCT=15)
+            #   Rule B: lambda1 = 1.02 (> LAMBDA_LEAN=0.95) — engine is lean
+            #   Rule C: timing drops from ~18 to 10 deg under boost (8 deg > TIMING_PULL_DEG=5)
+            u = (p2 - 5) / 10
+            # Timing: starts at 18, pulled down to 10 at mid-excursion, recovers slightly
+            timing = 18 - 8 * math.sin(math.pi * u)
+            boost = 11 + 2 * math.sin(math.pi * u)
+            # Trims go lean over first half, recover second half
+            lean_factor = math.sin(math.pi * u)
+            stft1 = 2 + 8 * lean_factor
+            ltft1 = 4.7 + 2.4 * lean_factor   # combined can reach 17 %
+            stft2 = -1 + 6 * lean_factor
+            ltft2 = 1.6 + 2 * lean_factor
+            lam1 = 0.87 + 0.17 * lean_factor   # peaks at 1.04 at u=0.5
+            lam2 = 0.89 + 0.14 * lean_factor
+            return {
+                "rpm": 3700 + 300 * u,
+                "mph": 70 + 10 * u,
+                "coolant_f": 200,
+                "iat_f": 130,
+                "load": 90 + 5 * u,
+                "throttle": 85 + 5 * u,
+                "boost": boost,
+                "baro": baro,
+                "timing": timing,
+                "stft1": stft1,
+                "ltft1": ltft1,
+                "stft2": stft2,
+                "ltft2": ltft2,
+                "lambda1": lam1,
+                "lambda2": lam2,
+                "o2v1": 0.70 + 0.30 * lean_factor,
+                "o2v2": 0.68 + 0.28 * lean_factor,
+                "fuel": 61,
+                "volts": 14.2,
+                "oil_f": 235,
+                "ambient_f": 78,
+                "maf": 200 + 50 * u,
+            }
+
+        if p2 < 25:
+            # Trailing boost — recovering to rich; trims settling back
+            u = (p2 - 15) / 10
+            boost = 13 - 8 * u
+            return {
+                "rpm": 4000 - 1500 * u,
+                "mph": 80 - 15 * u,
+                "coolant_f": 200,
+                "iat_f": 130 - 15 * u,
+                "load": 95 - 50 * u,
+                "throttle": 90 - 60 * u,
+                "boost": boost,
+                "baro": baro,
+                "timing": 10 + 10 * u,
+                "stft1": 10 - 8 * u,
+                "ltft1": 7.1 - 2.4 * u,
+                "stft2": 5 - 6 * u,
+                "ltft2": 3.6 - 2 * u,
+                "lambda1": 1.04 - 0.18 * u,
+                "lambda2": 1.03 - 0.15 * u,
+                "o2v1": 0.80 - 0.10 * u,
+                "o2v2": 0.76 - 0.08 * u,
+                "fuel": 62,
+                "volts": 14.2,
+                "oil_f": 234,
+                "ambient_f": 78,
+                "maf": 250 - 150 * u,
+            }
+
+        # 55–60 s within loop (p2=25–30): decel / throttle off
+        if p2 < 30:
+            u = (p2 - 25) / 5
+            return {
+                "rpm": 2500 - 1800 * u,
+                "mph": 65 - 20 * u,
+                "coolant_f": 198,
+                "iat_f": 115 - 10 * u,
+                "load": 45 - 30 * u,
+                "throttle": 30 - 25 * u,
+                "boost": 5 - 15 * u,
+                "baro": baro,
+                "timing": 20 + 5 * u,
+                "stft1": 2.0 - 3.2 * u,
+                "ltft1": 4.7,
+                "stft2": -1 - 0.5 * u,
+                "ltft2": 1.6,
+                "lambda1": 0.86 + 0.12 * u,
+                "lambda2": 0.88 + 0.11 * u,
+                "o2v1": 0.70 - 0.25 * u,
+                "o2v2": 0.68 - 0.22 * u,
+                "fuel": 62,
+                "volts": 14.1,
+                "oil_f": 230,
+                "ambient_f": 78,
+                "maf": 100 - 70 * u,
+            }
+
+        # --- 60–70 s: cruise recovery (phase 60–70) -------------------------
+        if phase < 70:
+            return {
+                "rpm": 1750, "mph": 65, "coolant_f": 196, "iat_f": 108,
+                "load": 38, "throttle": 22, "boost": 2.4, "baro": baro,
+                "timing": 24, "stft1": 0.8, "ltft1": 4.7, "stft2": -0.4, "ltft2": 1.6,
+                "lambda1": 1.00, "lambda2": 1.01, "o2v1": 0.45, "o2v2": 0.48,
+                "fuel": 63, "volts": 14.2, "oil_f": 226, "ambient_f": 78, "maf": 45,
+            }
+
+        # --- 70–90 s: idle / decel (closed throttle, blower in vacuum) -----
+        rich = int((time.monotonic() - self.t0) * 2) % 2 == 0
         return {
             "rpm": 740, "mph": 0, "coolant_f": 194, "iat_f": 100,
             "load": 18, "throttle": 4.5, "boost": -10.2, "baro": baro,
             "timing": 14, "stft1": -1.2, "ltft1": 4.7, "stft2": 0.6, "ltft2": 1.6,
             "lambda1": 0.98 if rich else 1.03, "lambda2": 0.99 if rich else 1.02,
             "o2v1": 0.80 if rich else 0.12, "o2v2": 0.76 if rich else 0.15,
-            "fuel": 62, "volts": 14.1, "oil_f": 220, "ambient_f": 78, "maf": 8,
+            "fuel": 63, "volts": 14.1, "oil_f": 220, "ambient_f": 78, "maf": 8,
         }
 
     def request(self, payload):

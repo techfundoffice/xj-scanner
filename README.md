@@ -88,6 +88,8 @@ Prove the laptop side with no adapter and no truck:
 
 Fuel trim in a TRX log is a real percent. Boost is manifold pressure minus barometric pressure, in psi.
 
+The GUI shows a live rolling graph (boost, fuel trims, timing advance) while live data is running. The drive report includes a **lean-under-boost heuristic** section that lists any intervals where trim, lambda, or timing-pull evidence suggested lean fueling under load. This is flagged as a heuristic estimate, not a diagnosis — verify anything it finds with proper tuning software.
+
 **ELM327 or STN USB** is the simpler hardware: plug it into the OBD port and the laptop. No CAN wiring.
 
 ```sh
