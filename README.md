@@ -111,6 +111,14 @@ arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega3
 | `docs/` | The plug, the wiring, the protocol, every parameter and its scaling, troubleshooting |
 | `.claude/skills/` | Step-by-step playbooks an agent follows with you |
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request.
+
+**python** job (ubuntu-latest, Python 3.12): installs `pyserial`, runs `pc/test_demo.py` (unit tests for the XJ and TRX demo modes), then runs both DEMO CLI modes for five seconds each. No display is needed; the GUI (`run_gui`) is not invoked and tkinter is not imported at module level.
+
+**arduino** job (ubuntu-latest): installs `arduino-cli` and the `arduino:avr` core, then compiles all three sketches (`arduino/xj_bridge`, `arduino/xj_sniff`, `arduino/trx_can`) with `--fqbn arduino:avr:nano:cpu=atmega328old`. All three sketches use only built-in AVR libraries (`SoftwareSerial`, `SPI`), so no extra library installation is required.
+
 ## Credits and license
 
 Parameter IDs, scaling formulas, the OBD1 message sequence and fault code text come from [ChryslerScanner](https://github.com/laszlodaniel/ChryslerScanner) by László Dániel (GPLv3). The fuel-trim scale was settled from the disassembled SBEC code in [AR1972/jeep_2.5L](https://github.com/AR1972/jeep_2.5L). This repo is GPLv3 as well.

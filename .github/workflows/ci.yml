@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r pc/requirements.txt
+
+      - name: Run test_demo.py
+        run: python pc/test_demo.py
+
+      - name: XJ DEMO CLI (5 s)
+        run: python pc/xj_scan.py --cli DEMO --seconds 5
+
+      - name: TRX DEMO CLI (5 s)
+        run: python pc/xj_scan.py --vehicle trx --cli DEMO --seconds 5
+
+  arduino:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install AVR core
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+
+      - name: Compile xj_bridge
+        run: arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old arduino/xj_bridge
+
+      - name: Compile xj_sniff
+        run: arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old arduino/xj_sniff
+
+      - name: Compile trx_can
+        run: arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old arduino/trx_can
