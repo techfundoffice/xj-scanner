@@ -71,6 +71,95 @@ On Linux, install [Arduino CLI](https://arduino.github.io/arduino-cli/installati
 
 `auto` finds the Nano. Wiring, the breadboard layout and troubleshooting are in [docs/](docs/).
 
+## Installing as a package (pipx / pip)
+
+If you want `xj-scan` and friends on your PATH without managing a venv yourself, install the package directly from the repo.
+
+### Linux and macOS
+
+```sh
+# Option A: pipx (recommended — keeps it isolated)
+pipx install git+https://github.com/techfundoffice/xj-scanner   # or a local checkout: pipx install path/to/xj-scanner
+
+# Option B: pip into a venv you manage
+python3 -m venv ~/.local/xj-scanner
+~/.local/xj-scanner/bin/pip install git+https://github.com/techfundoffice/xj-scanner
+```
+
+On Debian/Ubuntu the GUI window also needs Tk. If you plan to use the window (not just `--cli`):
+
+```sh
+sudo apt install python3-tk
+```
+
+On Linux the serial port belongs to the `dialout` group. Add yourself once and log out:
+
+```sh
+sudo usermod -aG dialout "$USER"
+```
+
+After installing you get four commands:
+
+| Command | Does |
+|---|---|
+| `xj-scan` | Jeep scanner (window or `--cli`) |
+| `xj-scan-trx` | Same as `xj-scan --vehicle trx` |
+| `xj-summarize` | Timeline summary of a CSV log |
+| `xj-drive-report` | Speed-band breakdown of a drive log |
+
+Logs go to `~/.local/share/xj-scan/logs/` (Linux), `~/Library/Application Support/xj-scan/logs/` (macOS), or `%LOCALAPPDATA%\xj-scan\logs\` (Windows) when installed. When running from a repo checkout they still go to `pc/logs/` as before.
+
+#### Desktop shortcuts
+
+```sh
+xj-scan --install-shortcut     # creates .desktop files (Linux) or .command files (macOS)
+xj-scan --uninstall-shortcut   # removes them
+```
+
+On Linux the launchers appear in `~/.local/share/applications/` and on the Desktop if that folder exists. On macOS they go to `~/Applications/` as `.command` files; right-click → Open to bypass Gatekeeper on first launch.
+
+### Windows
+
+```sh
+# In PowerShell, inside the repo:
+pip install .
+# or:
+pipx install .
+```
+
+```powershell
+xj-scan --install-shortcut   # adds .lnk files to Start Menu → XJ Scan
+```
+
+Windows Defender SmartScreen will warn about an unsigned executable on first run. Click "More info" → "Run anyway".
+
+### Pre-built binaries
+
+Each tagged release on GitHub includes a single-file executable for Linux, macOS and Windows — no Python needed.
+
+| Platform | File |
+|---|---|
+| Linux (x86_64) | `xj-scan-linux.tar.gz` |
+| macOS | `xj-scan-macos.tar.gz` |
+| Windows | `xj-scan-windows.zip` |
+
+Download, unpack, and run:
+
+```sh
+# Linux / macOS
+tar xzf xj-scan-linux.tar.gz
+./xj-scan --cli DEMO --seconds 5     # prove it works
+./xj-scan --vehicle trx --cli DEMO --seconds 5
+```
+
+```powershell
+# Windows
+Expand-Archive xj-scan-windows.zip
+.\xj-scan.exe --cli DEMO --seconds 5
+```
+
+macOS: on first launch, right-click → Open to bypass Gatekeeper for unsigned apps.
+
 ## 2023 Ram 1500 TRX
 
 A 6.2L supercharged Hemi, read through the 16-pin OBD-II connector under the dash. This is not the under-hood Jeep plug. Do not run the Jeep wiring to a TRX.

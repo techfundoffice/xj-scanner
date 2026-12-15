@@ -4,3 +4,13 @@ __pycache__/
 .DS_Store
 pc/logs/
 data/
+
+# Build output
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+
+# PyInstaller
+*.spec.bak

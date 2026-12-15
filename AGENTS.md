@@ -48,3 +48,16 @@ python3 -m venv .venv && .venv/bin/pip install -r pc/requirements.txt
 ```
 
 `auto` finds the Nano's serial port. Close anything else that has the port open (Arduino's Serial Monitor) first.
+
+If the package is installed (`pip install .` or `pipx install .`), use the entry points instead:
+
+```sh
+xj-scan --cli DEMO
+xj-scan --vehicle trx --cli DEMO
+xj-scan --cli auto
+xj-scan-trx --cli auto
+xj-summarize ~/.local/share/xj-scan/logs/xj_XXXX.csv
+xj-drive-report ~/.local/share/xj-scan/logs/xj_XXXX.csv
+```
+
+When installed, logs go to `~/.local/share/xj-scan/logs/` (Linux) or the platform equivalent. When running from the repo checkout they still go to `pc/logs/`.

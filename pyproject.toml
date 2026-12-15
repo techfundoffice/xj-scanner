@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xj-scanner"
+version = "0.1.0"
+description = "Read engine data from a 1991-95 Jeep Cherokee or a 2023 Ram 1500 TRX"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.9"
+dependencies = ["pyserial"]
+# Tkinter is not on PyPI; it ships with Python as 'tkinter' (stdlib).
+# On Debian/Ubuntu it needs: sudo apt install python3-tk
+
+[project.scripts]
+xj-scan          = "xj_scan:main"
+xj-scan-trx      = "xj_scan:main_trx"
+xj-summarize     = "summarize_tool:main"
+xj-drive-report  = "drive_report_tool:main"
+
+[tool.setuptools]
+# All modules are flat (no package prefix) and sourced from pc/.
+# summarize_tool.py and drive_report_tool.py also live in pc/ and wrap the
+# tools/ scripts so the entry points work without tools/ on sys.path.
+py-modules = [
+    "xj_scan",
+    "xj_protocol",
+    "trx_obd",
+    "dtc_table",
+    "xj_appdata",
+    "xj_shortcuts",
+    "summarize_tool",
+    "drive_report_tool",
+]
+
+[tool.setuptools.package-dir]
+"" = "pc"
