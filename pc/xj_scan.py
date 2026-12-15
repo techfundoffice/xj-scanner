@@ -1,9 +1,10 @@
-"""XJ Scan: live engine data from a 1991-1995 Jeep through an Arduino SCI bridge.
+"""XJ Scan: live engine data from a 1991-1995 Jeep, or a 2023 Ram 1500 TRX.
 
-    python3 xj_scan.py                    window (pick the port, or DEMO to try it without the Jeep)
-    python3 xj_scan.py --cli auto         text mode: finds the Nano, prints and logs live values
-    python3 xj_scan.py --cli auto --o2    O2 sensor only, about 20 readings a second
-    python3 xj_scan.py --cli DEMO         text mode against the simulated Jeep
+    python3 xj_scan.py                         window for the Jeep (DEMO is a simulated 4.0L)
+    python3 xj_scan.py --cli DEMO              text mode against the simulated Jeep
+    python3 xj_scan.py --vehicle trx --cli DEMO
+                                               text mode against a simulated 6.2L TRX
+    python3 xj_scan.py --vehicle trx           window for the TRX (DEMO, an ELM327, or the CAN bridge)
 """
 
 import argparse
@@ -15,20 +16,22 @@ import sys
 import threading
 import time
 
+from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
 
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 
 
 class CsvLog:
-    def __init__(self, pids):
+    def __init__(self, pids, by_pid=None, prefix="xj"):
+        self.by_pid = PARAMS_BY_PID if by_pid is None else by_pid
         os.makedirs(LOG_DIR, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.path = os.path.join(LOG_DIR, f"xj_{stamp}.csv")
+        self.path = os.path.join(LOG_DIR, f"{prefix}_{stamp}.csv")
         self.pids = list(pids)
         self.file = open(self.path, "w", newline="", encoding="utf-8")
         self.writer = csv.writer(self.file)
-        self.writer.writerow(["time", "elapsed_s"] + [PARAMS_BY_PID[p].label for p in self.pids])
+        self.writer.writerow(["time", "elapsed_s"] + [self.by_pid[p].label for p in self.pids])
         self.t0 = time.monotonic()
 
     def write(self, values):
@@ -153,6 +156,8 @@ class Worker(threading.Thread):
         self.pids = []
         self.log = None
         self.show_raw = False
+        self.vehicle = "xj"
+        self.by_pid = PARAMS_BY_PID
 
     def info(self, text):
         self.events.put(("info", text))
@@ -178,10 +183,18 @@ class Worker(threading.Thread):
     def handle(self, cmd, arg):
         if cmd == "connect":
             self.disconnect()
-            port, inverted, byte_order = arg
-            self.link = connect(port, inverted, byte_order, self.info)
+            self.vehicle = arg.get("vehicle", "xj")
+            if self.vehicle == "trx":
+                self.by_pid = TRX_BY_PID
+                self.link = open_trx(arg["port"], arg.get("adapter", "auto"), self.info, arg.get("can_clock", 8))
+            else:
+                self.by_pid = PARAMS_BY_PID
+                self.link = connect(arg["port"], arg["inverted"], arg["byte_order"], self.info)
             self.link.on_raw = self.raw
             self.events.put(("connected", True))
+        elif cmd == "vehicle":
+            self.vehicle = arg
+            self.by_pid = TRX_BY_PID if arg == "trx" else PARAMS_BY_PID
         elif cmd == "disconnect":
             self.disconnect()
         elif cmd == "pids":
@@ -191,7 +204,7 @@ class Worker(threading.Thread):
             self.events.put(("live", self.live))
         elif cmd == "log":
             if arg and self.log is None:
-                self.log = CsvLog(self.pids)
+                self.log = CsvLog(self.pids, self.by_pid, "trx" if self.vehicle == "trx" else "xj")
                 self.info(f"Logging to {self.log.path}")
             elif not arg and self.log is not None:
                 self.log.close()
@@ -203,16 +216,26 @@ class Worker(threading.Thread):
         elif self.link is None:
             self.info("Connect first.")
         elif cmd == "codes":
-            codes, ok, raw = self.link.read_codes()
-            self.info(f"Fault code response: {hexs(raw)} (checksum {'OK' if ok else 'BAD'})")
-            if not codes:
-                self.info("No stored fault codes.")
-            for c in codes:
-                self.info(f"  CODE {c:02X}: {describe_code(c)}")
+            if self.vehicle == "trx":
+                for line in self.link.code_lines():
+                    self.info(line)
+            else:
+                codes, ok, raw = self.link.read_codes()
+                self.info(f"Fault code response: {hexs(raw)} (checksum {'OK' if ok else 'BAD'})")
+                if not codes:
+                    self.info("No stored fault codes.")
+                for c in codes:
+                    self.info(f"  CODE {c:02X}: {describe_code(c)}")
         elif cmd == "erase":
-            self.info(f"Erase response: {hexs(self.link.erase_codes()) or 'nothing'}")
+            if self.vehicle == "trx":
+                self.info(SGW_LONG)
+            else:
+                self.info(f"Erase response: {hexs(self.link.erase_codes()) or 'nothing'}")
         elif cmd == "rawsend":
-            self.info(f"Sent {hexs(arg)}  ->  received {hexs(self.link.raw_send(arg)) or 'nothing'}")
+            if self.vehicle == "trx":
+                self.info(self.link.raw_request(arg))
+            else:
+                self.info(f"Sent {hexs(arg)}  ->  received {hexs(self.link.raw_send(arg)) or 'nothing'}")
 
     def disconnect(self):
         self.live = False
@@ -234,14 +257,15 @@ class Worker(threading.Thread):
             try:
                 values[pid] = self.link.read_param(pid)
             except LinkError as e:
-                errors.append(f"{PARAMS_BY_PID[pid].name}: {e}")
+                name = self.by_pid[pid].name if pid in self.by_pid else f"{pid:02X}"
+                errors.append(f"{name}: {e}")
         if values and self.log:
             self.log.write(values)
         rate = 1.0 / max(1e-3, time.monotonic() - start)
         self.events.put(("values", (values, rate, errors)))
 
 
-def run_gui():
+def run_gui(initial_vehicle="xj"):
     import tkinter as tk
     from tkinter import messagebox, ttk
 
@@ -261,6 +285,29 @@ def run_gui():
     style.configure("Big.Treeview", font=("Segoe UI", 14), rowheight=30)
     style.configure("Big.Treeview.Heading", font=("Segoe UI", 11, "bold"))
 
+    veh_labels = {"xj": "1994 Cherokee XJ", "trx": "2023 Ram 1500 TRX"}
+    label_to_vehicle = {label: key for key, label in veh_labels.items()}
+    adapter_ids = {
+        "auto": ("auto", 8),
+        "ELM327 / STN": ("elm", 8),
+        "Nano + CAN (8 MHz)": ("can", 8),
+        "Nano + CAN (16 MHz)": ("can", 16),
+    }
+
+    veh = ttk.Frame(root, padding=(6, 6, 6, 0))
+    veh.pack(fill="x")
+    ttk.Label(veh, text="Vehicle").pack(side="left")
+    vehicle_var = tk.StringVar(value=veh_labels.get(initial_vehicle, veh_labels["xj"]))
+    ttk.Combobox(veh, textvariable=vehicle_var, width=22, state="readonly",
+                 values=list(veh_labels.values())).pack(side="left", padx=4)
+    adapter_label = ttk.Label(veh, text="Adapter")
+    adapter_var = tk.StringVar(value="auto")
+    adapter_box = ttk.Combobox(veh, textvariable=adapter_var, width=22, state="readonly",
+                               values=list(adapter_ids))
+
+    def current_vehicle():
+        return label_to_vehicle.get(vehicle_var.get(), "xj")
+
     # top bar
     top = ttk.Frame(root, padding=6)
     top.pack(fill="x")
@@ -272,28 +319,30 @@ def run_gui():
     def refresh_ports():
         found = list(list_ports.comports()) if list_ports else []
         ports = [f"{p.device} - {p.description}" for p in found]
-        choices = ports + ["DEMO - simulated Jeep"]
+        demo = "DEMO - simulated TRX" if current_vehicle() == "trx" else "DEMO - simulated Jeep"
+        choices = ports + [demo]
         port_box["values"] = choices
         if port_var.get() in choices:
             return
-        # Same idea as --cli auto: a built-in serial port (ttyS0, COM1) is not the Nano.
-        names = ("usbserial", "wchusbserial", "usbmodem", "ttyUSB", "ttyACM")
+        # Same idea as --cli auto: a built-in serial port (ttyS0, COM1) is not the adapter.
+        names = ("usbserial", "wchusbserial", "usbmodem", "ttyUSB", "ttyACM", "rfcomm")
         for p, label in zip(found, ports):
             if p.vid == 0x1A86 or any(n in (p.device or "") for n in names):
                 port_var.set(label)
                 return
-        port_var.set("DEMO - simulated Jeep")
+        port_var.set(demo)
 
     ttk.Button(top, text="Refresh", command=refresh_ports).pack(side="left")
-    refresh_ports()
 
-    ttk.Label(top, text="  Logic").pack(side="left")
+    sci_frame = ttk.Frame(top)
+    sci_frame.pack(side="left")
+    ttk.Label(sci_frame, text="  Logic").pack(side="left")
     logic_var = tk.StringVar(value="OBD1 inverted (1991-95)")
-    ttk.Combobox(top, textvariable=logic_var, width=22, state="readonly",
+    ttk.Combobox(sci_frame, textvariable=logic_var, width=22, state="readonly",
                  values=["OBD1 inverted (1991-95)", "Normal"]).pack(side="left", padx=4)
-    ttk.Label(top, text="Byte order").pack(side="left")
+    ttk.Label(sci_frame, text="Byte order").pack(side="left")
     order_var = tk.StringVar(value="auto")
-    ttk.Combobox(top, textvariable=order_var, width=7, state="readonly",
+    ttk.Combobox(sci_frame, textvariable=order_var, width=7, state="readonly",
                  values=["auto", "normal", "swap"]).pack(side="left", padx=4)
 
     connect_btn = ttk.Button(top, text="Connect")
@@ -306,7 +355,7 @@ def run_gui():
     mid.pack(fill="both", expand=True)
     picks_wrap = ttk.Frame(mid)
     picks_wrap.pack(side="left", fill="y")
-    picks_canvas = tk.Canvas(picks_wrap, width=270, highlightthickness=0,
+    picks_canvas = tk.Canvas(picks_wrap, width=300, highlightthickness=0,
                              background=style.lookup("TFrame", "background"))
     picks_scroll = ttk.Scrollbar(picks_wrap, orient="vertical", command=picks_canvas.yview)
     picks_canvas.configure(yscrollcommand=picks_scroll.set)
@@ -345,10 +394,19 @@ def run_gui():
     root.bind_all("<MouseWheel>", _wheel)
 
     pick_vars = {}
-    for p in PARAMS:
-        v = tk.BooleanVar(value=p.default_on)
-        pick_vars[p.pid] = v
-        ttk.Checkbutton(picks, text=p.label, variable=v, command=lambda: send_pids()).pack(anchor="w")
+
+    def param_list():
+        return TRX_PARAMS if current_vehicle() == "trx" else PARAMS
+
+    def rebuild_picks():
+        for child in picks.winfo_children():
+            child.destroy()
+        pick_vars.clear()
+        for p in param_list():
+            v = tk.BooleanVar(value=p.default_on)
+            pick_vars[p.pid] = v
+            ttk.Checkbutton(picks, text=p.label, variable=v, command=lambda: send_pids()).pack(anchor="w")
+        send_pids()
 
     right = ttk.Frame(mid)
     right.pack(side="left", fill="both", expand=True, padx=(8, 0))
@@ -356,7 +414,7 @@ def run_gui():
     table.heading("#0", text="Parameter")
     table.heading("value", text="Value")
     table.heading("unit", text="Unit")
-    table.column("#0", width=330)
+    table.column("#0", width=360)
     table.column("value", width=230, anchor="e")
     table.column("unit", width=70)
     table.pack(fill="both", expand=True)
@@ -374,6 +432,9 @@ def run_gui():
     codes_btn.pack(side="left", padx=4)
 
     def erase():
+        if current_vehicle() == "trx":
+            messagebox.showinfo("Secure Gateway", SGW_LONG)
+            return
         if messagebox.askyesno("Erase fault codes", "Erase the stored fault codes in the engine computer?"):
             worker.commands.put(("erase", None))
 
@@ -413,23 +474,56 @@ def run_gui():
     state = {"connected": False, "live": False, "logging": False}
 
     def selected_pids():
-        return [p.pid for p in PARAMS if pick_vars[p.pid].get()]
+        return [p.pid for p in param_list() if pick_vars.get(p.pid) and pick_vars[p.pid].get()]
 
     def send_pids():
         pids = selected_pids()
+        by_pid = TRX_BY_PID if current_vehicle() == "trx" else PARAMS_BY_PID
         worker.commands.put(("pids", pids))
         table.delete(*table.get_children())
         for pid in pids:
-            p = PARAMS_BY_PID[pid]
+            p = by_pid[pid]
             table.insert("", "end", iid=str(pid), text=p.name, values=("-", p.unit))
+
+    def apply_vehicle(*_args):
+        vid = current_vehicle()
+        if state["connected"]:
+            worker.commands.put(("disconnect", None))
+        worker.commands.put(("vehicle", vid))
+        if vid == "trx":
+            sci_frame.pack_forget()
+            adapter_label.pack(side="left", padx=(12, 0))
+            adapter_box.pack(side="left", padx=4)
+            root.title("TRX Scan - 2023 Ram 1500")
+            raw_var.set("01 0C")
+        else:
+            adapter_label.pack_forget()
+            adapter_box.pack_forget()
+            if not sci_frame.winfo_ismapped():
+                sci_frame.pack(side="left", before=connect_btn)
+            root.title("XJ Scan - 1991-95 Jeep engine data")
+            raw_var.set("14 0A")
+        refresh_ports()
+        rebuild_picks()
+        if vid == "trx":
+            say(SGW_SHORT)
 
     def on_connect():
         if state["connected"]:
             worker.commands.put(("disconnect", None))
             return
         port = port_var.get().split(" - ")[0]
+        vid = current_vehicle()
+        kind, clock = adapter_ids.get(adapter_var.get(), ("auto", 8))
         say(f"Connecting to {port}...")
-        worker.commands.put(("connect", (port, logic_var.get().startswith("OBD1"), order_var.get())))
+        worker.commands.put(("connect", {
+            "port": port,
+            "inverted": logic_var.get().startswith("OBD1"),
+            "byte_order": order_var.get(),
+            "vehicle": vid,
+            "adapter": kind,
+            "can_clock": clock,
+        }))
 
     def on_live():
         worker.commands.put(("live", not state["live"]))
@@ -440,7 +534,8 @@ def run_gui():
     connect_btn["command"] = on_connect
     live_btn["command"] = on_live
     log_btn["command"] = on_log
-    send_pids()
+    vehicle_var.trace_add("write", apply_vehicle)
+    apply_vehicle()
 
     last_error_shown = [0.0]
 
@@ -482,13 +577,20 @@ def run_gui():
         root.after(300, root.destroy)
 
     root.protocol("WM_DELETE_WINDOW", on_close)
-    say("1) Pick the Arduino's COM port (or DEMO), 2) Connect, 3) Start live data.")
+    if current_vehicle() == "xj":
+        say("1) Pick the Arduino's COM port (or DEMO), 2) Connect, 3) Start live data.")
     pump()
     root.mainloop()
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--vehicle", choices=["xj", "trx"], default="xj",
+                    help="xj: 1991-95 Jeep SCI (default). trx: 2023 Ram 1500 TRX, standard OBD-II")
+    ap.add_argument("--adapter", choices=["auto", "elm", "can"], default="auto",
+                    help="TRX only: ELM327/STN, the Nano+MCP2515 bridge, or probe the port")
+    ap.add_argument("--can-clock", type=int, choices=[8, 16], default=8,
+                    help="TRX CAN bridge crystal in MHz (the common blue module is 8)")
     ap.add_argument("--cli", metavar="PORT", help="text mode on this port (e.g. COM5, or DEMO)")
     ap.add_argument("--normal-logic", action="store_true", help="non-inverted SCI (not for 1991-95 OBD1)")
     ap.add_argument("--byte-order", choices=["auto", "normal", "swap"], default="auto")
@@ -508,6 +610,30 @@ def main():
     ap.add_argument("--send", metavar="HEX", help="with --cli: send raw bytes (e.g. '1A 02' switch test, "
                     "'15 01 23' read memory) one at a time with echo, print the reply, and exit")
     args = ap.parse_args()
+    if args.vehicle == "trx":
+        if args.actuator or args.idle or args.fast_o2 or args.normal_logic:
+            sys.exit("That switch talks to the 1991-95 Jeep SCI bus. "
+                     "The TRX profile only reads standard OBD-II. " + SGW_SHORT)
+        if not args.cli:
+            run_gui("trx")
+            return
+        pids = None
+        if args.pids:
+            try:
+                pids = [int(p, 16) for p in args.pids.split(",")]
+            except ValueError:
+                sys.exit("PIDs are hex, for example 0C,0D,05. Use 100 for computed boost.")
+            unknown = [f"{p:02X}" if p <= 0xFF else str(p) for p in pids if p not in TRX_BY_PID]
+            if unknown:
+                sys.exit("No published Mode 01 formula for: " + ", ".join(unknown)
+                         + ". This tool does not invent enhanced PID addresses. 100 is computed boost.")
+        try:
+            from trx_obd import run_cli as run_trx_cli
+            run_trx_cli(args.cli, args.adapter, args.codes, pids, args.seconds, args.all, args.o2,
+                        args.send, args.can_clock)
+        except LinkError as e:
+            sys.exit(f"ERROR: {e}")
+        return
     pids = None
     slow = None
     per_row = SLOW_PER_ROW

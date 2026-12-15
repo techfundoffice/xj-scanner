@@ -1,6 +1,6 @@
 # xj-scanner
 
-Read the engine computer of a 1991–95 Jeep from a laptop, and let an AI agent do the reading.
+Read the engine computer of a 1991–95 Jeep from a laptop, and let an AI agent do the reading. The same program also reads a **2023 Ram 1500 TRX** over the standard OBD-II port. The Jeep instructions below are unchanged; the TRX is [its own section](#2023-ram-1500-trx).
 
 Three wires go from the diagnostic plug under the hood to a $3 Arduino Nano. The Nano plugs into your laptop over USB. From there Claude Code, Codex or any coding agent can read fault codes and live engine data, log a drive, and run the computer's built-in tests.
 
@@ -71,12 +71,42 @@ On Linux, install [Arduino CLI](https://arduino.github.io/arduino-cli/installati
 
 `auto` finds the Nano. Wiring, the breadboard layout and troubleshooting are in [docs/](docs/).
 
+## 2023 Ram 1500 TRX
+
+A 6.2L supercharged Hemi, read through the 16-pin OBD-II connector under the dash. This is not the under-hood Jeep plug. Do not run the Jeep wiring to a TRX.
+
+The truck's Secure Gateway passes standard reads and blocks writes. Live data (Mode 01), stored codes (Mode 03), pending codes (Mode 07), and permanent codes (Mode 0A) are what this profile requests. Clearing codes, actuator tests, and enhanced commands are refused in software and are not sent. Transmission temperature is not a standard PID, so it is not invented here. Horsepower is not an OBD reading (the stock rating is 702 hp). Details, the PID list, and both wiring options are in [docs/trx.md](docs/trx.md).
+
+Prove the laptop side with no adapter and no truck:
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli DEMO --seconds 5
+.venv/bin/python pc/xj_scan.py --vehicle trx            # window: DEMO, Connect, Start live data
+.venv/bin/python tools/summarize.py pc/logs/trx_XXXX.csv
+.venv/bin/python tools/drive_report.py pc/logs/trx_XXXX.csv
+```
+
+Fuel trim in a TRX log is a real percent. Boost is manifold pressure minus barometric pressure, in psi.
+
+**ELM327 or STN USB** is the simpler hardware: plug it into the OBD port and the laptop. No CAN wiring.
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli auto
+```
+
+**Nano + MCP2515** reuses the Nano from the Jeep setup. Add a CAN module (8 MHz crystal on the common blue board) and an OBD pigtail: CANH to pin 6, CANL to pin 14, ground to pin 5. Power the Nano from USB. **Do not connect OBD pin 16 (12 V) to the module.** Open the module's 120 Ω jumper; the truck already terminates the bus. A 16 MHz crystal needs `--can-clock 16`.
+
+```sh
+arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega328old arduino/trx_can
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli auto --adapter can
+```
+
 ## What's in here
 
 | Folder | What |
 |---|---|
-| `arduino/` | The Nano sketch (`xj_bridge`) and a wiring debug sketch (`xj_sniff`) |
-| `pc/` | The scanner: `xj_scan.py` (fault codes, live data, logging, actuator tests) |
+| `arduino/` | Nano sketches: `xj_bridge` (Jeep SCI), `xj_sniff`, and `trx_can` (MCP2515) |
+| `pc/` | The scanner. `xj_scan.py --vehicle xj` is the Jeep; `--vehicle trx` is standard OBD-II |
 | `tools/` | Small helpers: summarize a log, sweep every parameter, check the computer's part number |
 | `docs/` | The plug, the wiring, the protocol, every parameter and its scaling, troubleshooting |
 | `.claude/skills/` | Step-by-step playbooks an agent follows with you |
