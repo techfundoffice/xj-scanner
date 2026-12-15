@@ -6,6 +6,7 @@ speed_scale multiplies the logged vehicle speed (0.5 if this PCM reports half-mp
 """
 
 import csv
+import os
 import sys
 
 rows = list(csv.DictReader(open(sys.argv[1], encoding="utf-8")))
@@ -73,6 +74,85 @@ def report_trx(rows):
     changes = [(t, v) for (t, v), (_, p) in zip(lt[1:], lt) if abs(v - p) > 0.2]
     print(f"\nLTFT bank 1 changes during the drive: {changes or 'none'}")
     print("Speed is already mph (OBD km/h converted). The XJ half-speed scale does not apply.")
+
+    # --- Lean-under-boost heuristic flags -----------------------------------
+    _report_lean_flags(sys.argv[1])
+
+
+def _report_lean_flags(csv_path):
+    """Read the CSV and run the lean-under-boost heuristic. Print a clearly-labeled section."""
+    # Import from pc/ alongside this tools/ directory
+    pc_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pc")
+    sys.path.insert(0, os.path.normpath(pc_dir))
+    try:
+        from trx_analysis import (
+            BOOST_MIN_PSI,
+            DEBOUNCE_SECONDS,
+            LAMBDA_LEAN,
+            LEAN_MIN_SECONDS,
+            LEAN_TRIM_PCT,
+            LOAD_HIGH_PCT,
+            TIMING_PULL_DEG,
+            TIMING_WINDOW_S,
+            csv_row_to_internal,
+            detect_events,
+        )
+    except ImportError as exc:
+        print(f"\n[lean-flag section skipped: {exc}]")
+        return
+
+    with open(csv_path, encoding="utf-8") as fh:
+        raw_rows = list(csv.DictReader(fh))
+    internal = [csv_row_to_internal(r) for r in raw_rows]
+    events = detect_events(internal)
+
+    print("\n" + "=" * 72)
+    print("LEAN-UNDER-BOOST HEURISTIC FLAGS")
+    print("  *** HEURISTIC FLAG — not a tuner's diagnosis ***")
+    print("  Verify every finding with a proper datalogger and tuning software")
+    print("  (e.g. HP Tuners, EFI Live) before drawing conclusions.")
+    print(f"\nThresholds used:")
+    print(f"  Under-boost when: boost >= {BOOST_MIN_PSI} psi  OR  load >= {LOAD_HIGH_PCT} %")
+    print(f"  Rule A — combined trim (STFT+LTFT) on either bank >= {LEAN_TRIM_PCT} %")
+    print(f"  Rule B — wideband lambda > {LAMBDA_LEAN} (or narrowband voltage < 0.45 V)")
+    print(f"  Rule C — timing drop from {TIMING_WINDOW_S:.0f}-s rolling max >= {TIMING_PULL_DEG} deg")
+    print(f"  Min duration: {LEAN_MIN_SECONDS} s   Merge gap: {DEBOUNCE_SECONDS} s")
+    print(f"  Severity: 1 rule = WATCH, 2+ rules = WARNING")
+
+    if not events:
+        print("\nNo lean-under-boost events detected.")
+        print("=" * 72)
+        return
+
+    print(f"\n{len(events)} event(s) detected:\n")
+    for i, evt in enumerate(events, 1):
+        sev = evt.severity.upper()
+        rules_str = " + ".join(
+            [f"A (trim)" if "A" in evt.rules else "",
+             f"B (lambda)" if "B" in evt.rules else "",
+             f"C (timing-pull)" if "C" in evt.rules else ""]
+        )
+        rules_str = "  ".join(p for p in rules_str.split("  ") if p.strip())
+        rule_labels = []
+        if "A" in evt.rules:
+            rule_labels.append("A (trim)")
+        if "B" in evt.rules:
+            rule_labels.append("B (lambda)")
+        if "C" in evt.rules:
+            rule_labels.append("C (timing-pull)")
+        rules_str = " + ".join(rule_labels)
+        print(f"  [{i}] {sev}  t={evt.start_ts:.1f}–{evt.end_ts:.1f} s  "
+              f"({evt.duration_s:.1f} s)  Rules: {rules_str}")
+        print(f"       Peak boost: {evt.peak_boost:.1f} psi   Peak rpm: {evt.peak_rpm:.0f}")
+        s1, l1 = evt.trim_b1
+        s2, l2 = evt.trim_b2
+        print(f"       Trims  B1: STFT {s1:+.1f}% LTFT {l1:+.1f}% (combined {s1+l1:+.1f}%)")
+        print(f"              B2: STFT {s2:+.1f}% LTFT {l2:+.1f}% (combined {s2+l2:+.1f}%)")
+        if evt.lambda1 is not None:
+            print(f"       Lambda B1 (worst): {evt.lambda1:.3f}   "
+                  + (f"B2: {evt.lambda2:.3f}" if evt.lambda2 is not None else ""))
+        print(f"       Timing drop from rolling max: {evt.timing_drop:.1f} deg")
+    print("=" * 72)
 
 
 if rows and "Boost (MAP - baro) (psi)" in rows[0]:
