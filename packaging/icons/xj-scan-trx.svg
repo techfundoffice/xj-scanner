@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="10" fill="#b22222"/>
+  <text x="32" y="46" font-family="monospace,sans-serif" font-size="28"
+        font-weight="bold" fill="white" text-anchor="middle">TRX</text>
+</svg>

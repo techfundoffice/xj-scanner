@@ -7,6 +7,8 @@
     python3 xj_scan.py --vehicle trx           window for the TRX (DEMO, an ELM327, or the CAN bridge)
 """
 
+from __future__ import annotations
+
 import argparse
 import csv
 import datetime
@@ -17,17 +19,27 @@ import threading
 import time
 
 from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
+from xj_appdata import __version__, log_dir
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
 
-LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+# Resolved at first use so tests can override via XJ_LOG_DIR before importing.
+_LOG_DIR_CACHE: str | None = None
+
+
+def _log_dir() -> str:
+    global _LOG_DIR_CACHE
+    if _LOG_DIR_CACHE is None:
+        _LOG_DIR_CACHE = str(log_dir())
+    return _LOG_DIR_CACHE
 
 
 class CsvLog:
     def __init__(self, pids, by_pid=None, prefix="xj"):
         self.by_pid = PARAMS_BY_PID if by_pid is None else by_pid
-        os.makedirs(LOG_DIR, exist_ok=True)
+        log_directory = _log_dir()
+        os.makedirs(log_directory, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.path = os.path.join(LOG_DIR, f"{prefix}_{stamp}.csv")
+        self.path = os.path.join(log_directory, f"{prefix}_{stamp}.csv")
         self.pids = list(pids)
         self.file = open(self.path, "w", newline="", encoding="utf-8")
         self.writer = csv.writer(self.file)
@@ -585,6 +597,7 @@ def run_gui(initial_vehicle="xj"):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"xj-scanner {__version__}")
     ap.add_argument("--vehicle", choices=["xj", "trx"], default="xj",
                     help="xj: 1991-95 Jeep SCI (default). trx: 2023 Ram 1500 TRX, standard OBD-II")
     ap.add_argument("--adapter", choices=["auto", "elm", "can"], default="auto",
@@ -609,7 +622,21 @@ def main():
                     "speed (max 2040) while logging; park only. Use a short --pids list so it's resent often")
     ap.add_argument("--send", metavar="HEX", help="with --cli: send raw bytes (e.g. '1A 02' switch test, "
                     "'15 01 23' read memory) one at a time with echo, print the reply, and exit")
+    ap.add_argument("--install-shortcut", action="store_true",
+                    help="create desktop/Start-Menu launchers for XJ Scan (Jeep) and XJ Scan (TRX)")
+    ap.add_argument("--uninstall-shortcut", action="store_true",
+                    help="remove launchers created by --install-shortcut")
+    ap.add_argument("--shortcut-dir", metavar="DIR", default="",
+                    help="override the directory where shortcuts are written (for testing)")
     args = ap.parse_args()
+
+    if args.install_shortcut or args.uninstall_shortcut:
+        from xj_shortcuts import manage_shortcuts
+        manage_shortcuts(
+            install=args.install_shortcut,
+            override_dir=args.shortcut_dir or None,
+        )
+        return
     if args.vehicle == "trx":
         if args.actuator or args.idle or args.fast_o2 or args.normal_logic:
             sys.exit("That switch talks to the 1991-95 Jeep SCI bus. "
@@ -668,6 +695,16 @@ def main():
             sys.exit(f"ERROR: {e}")
     else:
         run_gui()
+
+
+def main_trx() -> None:
+    """Entry point that defaults --vehicle to trx (used by the xj-scan-trx console script)."""
+    import sys
+    # Inject --vehicle trx at position 1 if not already specified
+    if "--vehicle" not in sys.argv:
+        sys.argv.insert(1, "trx")
+        sys.argv.insert(1, "--vehicle")
+    main()
 
 
 if __name__ == "__main__":
