@@ -707,13 +707,25 @@ def _usb_candidates():
 
 
 def _open_serial(port, baud):
+    """Open a serial port. If port is a bt:/ble: address, use bt_transport instead."""
+    from bt_transport import is_bt_port, open_bt_transport
+    if is_bt_port(port):
+        return open_bt_transport(port)
     import serial
     return serial.Serial(port, baud, timeout=0.05)
 
 
 def identify_port(port, on_info):
     """Return ('can' or 'elm', baud). The Nano prints TRXCAN when the port opens.
-    ELM327 and STN adapters answer ATZ, usually at 38400 and sometimes at 115200."""
+    ELM327 and STN adapters answer ATZ, usually at 38400 and sometimes at 115200.
+    Bluetooth ports (bt:/ble:) are always ELM-only: baud is irrelevant."""
+    from bt_transport import is_bt_port
+    if is_bt_port(port):
+        # Bluetooth adapters are ELM-only. No CAN banner probing.
+        # Baud is irrelevant (the socket handles framing).
+        on_info(f"Bluetooth port {port}: treating as ELM327.")
+        return "elm", None
+
     last_text = ""
     for baud in (115200, 38400):
         ser = _open_serial(port, baud)
@@ -756,13 +768,34 @@ def _collect_prompt(ser, timeout):
 
 
 def open_link(port, adapter, on_info, can_clock=8):
-    """Open a TRX link. `port` is DEMO, DEMO-CAN, auto, or a serial device."""
+    """Open a TRX link. `port` is DEMO, DEMO-CAN, DEMO-BT, auto, bt:MAC, ble:ADDR,
+    or a serial device path."""
+    from bt_transport import is_bt_port
     key = (port or "").upper()
     if key.startswith("DEMO"):
+        if key == "DEMO-BT":
+            # Fake Bluetooth: same ELM simulator, different label for testing
+            ser = FakeElm()
+            transport = ElmTransport(ser)
+            link = TrxLink(transport, demo=True)
+            link.prepare(on_info, can_clock)
+            return link
         ser = FakeCan() if "CAN" in key else FakeElm()
         transport = CanTransport(ser) if "CAN" in key else ElmTransport(ser)
         link = TrxLink(transport, demo=True)
         link.prepare(on_info, can_clock)
+        return link
+
+    # Bluetooth ports: always ELM, skip CAN probing and baud negotiation
+    if is_bt_port(port):
+        ser = _open_serial(port, None)  # baud irrelevant for BT
+        transport = ElmTransport(ser)
+        link = TrxLink(transport, demo=False)
+        try:
+            link.prepare(on_info, can_clock)
+        except Exception:
+            ser.close()
+            raise
         return link
 
     kind, baud = adapter, None

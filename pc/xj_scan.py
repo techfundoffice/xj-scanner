@@ -19,6 +19,12 @@ import time
 from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
 
+try:
+    from bt_transport import is_bt_port as _is_bt_port, list_adapters as _list_bt_adapters
+except ImportError:
+    def _is_bt_port(p): return False  # type: ignore[misc]
+    def _list_bt_adapters(**kw): return []  # type: ignore[misc]
+
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 
 
@@ -188,8 +194,14 @@ class Worker(threading.Thread):
                 self.by_pid = TRX_BY_PID
                 self.link = open_trx(arg["port"], arg.get("adapter", "auto"), self.info, arg.get("can_clock", 8))
             else:
+                port = arg["port"]
+                if _is_bt_port(port):
+                    raise LinkError(
+                        "Bluetooth ports are only supported for the TRX vehicle profile. "
+                        "The Jeep XJ uses a USB-connected Arduino Nano on the under-hood SCI plug."
+                    )
                 self.by_pid = PARAMS_BY_PID
-                self.link = connect(arg["port"], arg["inverted"], arg["byte_order"], self.info)
+                self.link = connect(port, arg["inverted"], arg["byte_order"], self.info)
             self.link.on_raw = self.raw
             self.events.put(("connected", True))
         elif cmd == "vehicle":
@@ -319,8 +331,18 @@ def run_gui(initial_vehicle="xj"):
     def refresh_ports():
         found = list(list_ports.comports()) if list_ports else []
         ports = [f"{p.device} - {p.description}" for p in found]
+        # Add paired classic BT entries (non-BLE; fast, no scan needed)
+        try:
+            bt_entries = _list_bt_adapters(scan_ble_too=False)
+        except Exception:
+            bt_entries = []
+        bt_ports = []
+        seen_devices = {p.device for p in found} if found else set()
+        for port_str, desc in bt_entries:
+            if port_str not in seen_devices:
+                bt_ports.append(f"{port_str} - {desc}")
         demo = "DEMO - simulated TRX" if current_vehicle() == "trx" else "DEMO - simulated Jeep"
-        choices = ports + [demo]
+        choices = ports + bt_ports + [demo]
         port_box["values"] = choices
         if port_var.get() in choices:
             return
@@ -333,6 +355,43 @@ def run_gui(initial_vehicle="xj"):
         port_var.set(demo)
 
     ttk.Button(top, text="Refresh", command=refresh_ports).pack(side="left")
+
+    _bt_scan_running = [False]
+
+    def _do_bt_scan():
+        """Run in a background thread: scan BLE and append results to the port list."""
+        _bt_scan_running[0] = True
+        try:
+            from bt_transport import scan_classic, scan_ble
+            classic = scan_classic()
+            ble = scan_ble(timeout=8.0)
+            all_new = classic + ble
+        except Exception as e:
+            all_new = []
+            events.put(("info", f"Bluetooth scan failed: {e}"))
+        finally:
+            _bt_scan_running[0] = False
+
+        def _apply():
+            current = list(port_box["values"])
+            for port_str, desc in all_new:
+                entry = f"{port_str} - {desc}"
+                if entry not in current:
+                    current.append(entry)
+            port_box["values"] = current
+            say(f"Bluetooth scan done. Found {len(all_new)} adapter(s).")
+
+        root.after(0, _apply)
+
+    def scan_bt_clicked():
+        if _bt_scan_running[0]:
+            say("Bluetooth scan already running...")
+            return
+        say("Scanning Bluetooth (~8 s for BLE)...")
+        t = threading.Thread(target=_do_bt_scan, daemon=True)
+        t.start()
+
+    ttk.Button(top, text="Scan Bluetooth", command=scan_bt_clicked).pack(side="left", padx=4)
 
     sci_frame = ttk.Frame(top)
     sci_frame.pack(side="left")
@@ -512,8 +571,21 @@ def run_gui(initial_vehicle="xj"):
         if state["connected"]:
             worker.commands.put(("disconnect", None))
             return
-        port = port_var.get().split(" - ")[0]
+        raw_port = port_var.get()
+        # Port entries are formatted as "port_string - description".
+        # bt: and ble: addresses contain colons but NOT ' - ', so splitting on ' - '
+        # and taking the first token is safe for all formats.
+        port = raw_port.split(" - ")[0]
         vid = current_vehicle()
+        # Guard: Bluetooth ports are TRX-only
+        if _is_bt_port(port) and vid != "trx":
+            from tkinter import messagebox
+            messagebox.showerror(
+                "Bluetooth",
+                "Bluetooth ports are only supported for the TRX vehicle profile.\n"
+                "The Jeep XJ uses a USB-connected Arduino Nano on the under-hood SCI plug."
+            )
+            return
         kind, clock = adapter_ids.get(adapter_var.get(), ("auto", 8))
         say(f"Connecting to {port}...")
         worker.commands.put(("connect", {
@@ -591,7 +663,7 @@ def main():
                     help="TRX only: ELM327/STN, the Nano+MCP2515 bridge, or probe the port")
     ap.add_argument("--can-clock", type=int, choices=[8, 16], default=8,
                     help="TRX CAN bridge crystal in MHz (the common blue module is 8)")
-    ap.add_argument("--cli", metavar="PORT", help="text mode on this port (e.g. COM5, or DEMO)")
+    ap.add_argument("--cli", metavar="PORT", help="text mode on this port (e.g. COM5, DEMO, or bt:AA:BB:CC:DD:EE:FF)")
     ap.add_argument("--normal-logic", action="store_true", help="non-inverted SCI (not for 1991-95 OBD1)")
     ap.add_argument("--byte-order", choices=["auto", "normal", "swap"], default="auto")
     ap.add_argument("--codes", action="store_true", help="with --cli: read fault codes and exit")
@@ -609,7 +681,54 @@ def main():
                     "speed (max 2040) while logging; park only. Use a short --pids list so it's resent often")
     ap.add_argument("--send", metavar="HEX", help="with --cli: send raw bytes (e.g. '1A 02' switch test, "
                     "'15 01 23' read memory) one at a time with echo, print the reply, and exit")
+    ap.add_argument("--scan-bt", action="store_true",
+                    help="list discovered/paired Bluetooth OBD adapters (classic SPP) and exit; TRX only")
+    ap.add_argument("--scan-ble", action="store_true",
+                    help="like --scan-bt but also runs a BLE scan (~8 s); requires bleak")
     args = ap.parse_args()
+
+    # --scan-bt / --scan-ble: list Bluetooth adapters and exit (no vehicle/cli required)
+    if args.scan_bt or args.scan_ble:
+        try:
+            from bt_transport import list_adapters, scan_classic, scan_ble
+            print("Scanning for Bluetooth OBD adapters (TRX only)...\n")
+            classic = scan_classic()
+            if classic:
+                print("Classic Bluetooth (SPP) paired adapters:")
+                for port_str, desc in classic:
+                    print(f"  {port_str} - {desc}")
+                    if port_str.startswith("bt:") or port_str.startswith("/dev/rfcomm") or port_str.startswith("COM"):
+                        print(f"    -> use:  python pc/xj_scan.py --vehicle trx --cli {port_str}")
+            else:
+                print("No paired classic Bluetooth adapters found.")
+                print("On Linux: bluetoothctl scan on  then  bluetoothctl pair AA:BB:CC:DD:EE:FF")
+                print("On Windows: pair in Settings → Bluetooth & devices, then find the COM port.")
+                print("On macOS: pair in System Settings → Bluetooth, then use /dev/cu.<name>.")
+            if args.scan_ble:
+                print("\nScanning BLE (this takes ~8 seconds)...")
+                ble_devs = scan_ble()
+                if ble_devs:
+                    print("BLE adapters visible:")
+                    for port_str, desc in ble_devs:
+                        print(f"  {port_str} - {desc}")
+                        print(f"    -> use:  python pc/xj_scan.py --vehicle trx --cli {port_str}")
+                else:
+                    print("No BLE adapters found. Make sure the adapter is powered on and advertising.")
+                    print("Install bleak if not already:  pip install bleak>=0.21")
+        except ImportError:
+            print("bt_transport module not found. Bluetooth scanning is unavailable.")
+        sys.exit(0)
+
+    # XJ + Bluetooth port: not supported
+    if args.vehicle == "xj" and args.cli:
+        from bt_transport import is_bt_port
+        if is_bt_port(args.cli):
+            sys.exit(
+                "ERROR: Bluetooth ports are only supported for the TRX vehicle profile. "
+                "The Jeep XJ uses a USB-connected Arduino Nano on the under-hood SCI plug. "
+                "Use --vehicle trx for Bluetooth OBD-II adapters."
+            )
+
     if args.vehicle == "trx":
         if args.actuator or args.idle or args.fast_o2 or args.normal_logic:
             sys.exit("That switch talks to the 1991-95 Jeep SCI bus. "
