@@ -102,6 +102,88 @@ arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega3
 
 The bridge prints `TRXCAN 1.0 OK 8MHz` when the chip starts. `FAIL` means SPI wiring, power, or the wrong crystal.
 
+### Bluetooth adapters
+
+Any ELM327-compatible Bluetooth adapter works. There are two Bluetooth flavors: classic SPP (Serial Port Profile) and BLE (Bluetooth Low Energy). Both appear as adapters to this tool, through different address formats.
+
+**Adapter compatibility notes.** Many cheap adapters (especially the red "ELM327 v2.1" clones) have firmware bugs that cause CAN protocol detection to fail. OBDLink MX+, Vgate iCar Pro, and Carista are known-good choices. The free `--scan-bt` flag lists what your OS can see without opening any connection.
+
+```sh
+.venv/bin/python pc/xj_scan.py --scan-bt          # classic Bluetooth (fast)
+.venv/bin/python pc/xj_scan.py --scan-bt --scan-ble  # classic + BLE scan (~8 s, needs bleak)
+```
+
+#### Linux
+
+Classic Bluetooth SPP adapters show up as `bt:<MAC>` once paired:
+
+```sh
+bluetoothctl scan on            # wait for the adapter to appear, then Ctrl+C
+bluetoothctl pair AA:BB:CC:DD:EE:FF
+bluetoothctl trust AA:BB:CC:DD:EE:FF
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli bt:AA:BB:CC:DD:EE:FF
+```
+
+Alternatively, bind the adapter to an rfcomm device first:
+
+```sh
+sudo rfcomm bind 0 AA:BB:CC:DD:EE:FF 1
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli /dev/rfcomm0
+```
+
+BLE adapters (Vgate iCar Pro BLE, OBDLink CX) need the optional `bleak` package:
+
+```sh
+.venv/bin/pip install bleak>=0.21
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli ble:AA:BB:CC:DD:EE:FF
+# or by name substring:
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli "ble:iCar Pro"
+```
+
+#### Windows
+
+Pair the adapter in **Settings → Bluetooth & devices → Add device**. Windows creates an outgoing COM port. Find it in **Device Manager → Ports (COM & LPT)**:
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli COM5
+# or if your Python is 3.9+ with AF_BLUETOOTH support:
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli bt:AA:BB:CC:DD:EE:FF
+```
+
+BLE on Windows (10 build 1709+):
+
+```sh
+.venv/bin/pip install bleak>=0.21
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli ble:AA:BB:CC:DD:EE:FF
+```
+
+#### macOS
+
+macOS Python does not expose `AF_BLUETOOTH` RFCOMM sockets. Pair the adapter in **System Settings → Bluetooth**, then use the `/dev/cu.*` port it creates:
+
+```sh
+ls /dev/cu.*Bluetooth* /dev/cu.*OBD* 2>/dev/null    # find the port name
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli /dev/cu.OBDII
+```
+
+BLE adapters work on macOS via bleak:
+
+```sh
+.venv/bin/pip install bleak>=0.21
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli ble:AA:BB:CC:DD:EE:FF
+```
+
+#### Classic vs BLE — which one do you have?
+
+| Classic (SPP) | BLE |
+|---|---|
+| Looks like a serial port after pairing | Needs `bleak`; use `ble:` prefix |
+| Faster, lower latency | Works on macOS without a COM port |
+| `bt:` prefix, or use the `/dev/rfcomm` / COM port | `ble:` prefix or name substring |
+| Most ELM327 sticks and OBDLink MX | Vgate iCar Pro BLE, OBDLink CX |
+
+If you are unsure, run `--scan-bt --scan-ble`. Classic adapters appear immediately; BLE takes ~8 seconds.
+
 ## Run it before the truck
 
 ```sh

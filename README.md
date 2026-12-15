@@ -94,6 +94,15 @@ Fuel trim in a TRX log is a real percent. Boost is manifold pressure minus barom
 .venv/bin/python pc/xj_scan.py --vehicle trx --cli auto
 ```
 
+**Bluetooth adapters** (classic SPP or BLE) work too. Classic adapters pair like a serial port; BLE adapters need the optional `bleak` package. See [docs/trx.md](docs/trx.md#bluetooth-adapters) for per-OS steps. The `bt:` and `ble:` address formats are TRX-only — the Jeep uses a wired USB Nano.
+
+```sh
+.venv/bin/python pc/xj_scan.py --scan-bt          # list paired classic adapters
+.venv/bin/pip install bleak>=0.21                   # optional, BLE only
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli bt:AA:BB:CC:DD:EE:FF   # classic
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli ble:AA:BB:CC:DD:EE:FF  # BLE
+```
+
 **Nano + MCP2515** reuses the Nano from the Jeep setup. Add a CAN module (8 MHz crystal on the common blue board) and an OBD pigtail: CANH to pin 6, CANL to pin 14, ground to pin 5. Power the Nano from USB. **Do not connect OBD pin 16 (12 V) to the module.** Open the module's 120 Ω jumper; the truck already terminates the bus. A 16 MHz crystal needs `--can-clock 16`.
 
 ```sh

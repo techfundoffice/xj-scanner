@@ -3,13 +3,14 @@
 You are helping someone read an engine computer from a laptop. Two vehicles live in this repo. Ask which one they have before any wire is mentioned. The person may never have used a breadboard or a multimeter. Go one step at a time, wait for them to report what they see, and explain in plain words.
 
 - **1991–95 Jeep** (Chrysler SBEC, OBD1): Arduino Nano on the under-hood diagnostic plug. The steps below are for that Jeep.
-- **2023 Ram 1500 TRX** (6.2L supercharged): standard OBD-II on the 16-pin port under the dash. Do not use the Jeep plug, the SCI sketch, or cavity 6. Follow [docs/trx.md](docs/trx.md). Reads only. The Secure Gateway blocks clearing codes and enhanced commands; do not try to bypass it. Prove the laptop with `pc/xj_scan.py --vehicle trx --cli DEMO` before the truck.
+- **2023 Ram 1500 TRX** (6.2L supercharged): standard OBD-II on the 16-pin port under the dash. Do not use the Jeep plug, the SCI sketch, or cavity 6. Follow [docs/trx.md](docs/trx.md). Reads only. The Secure Gateway blocks clearing codes and enhanced commands; do not try to bypass it. Prove the laptop with `pc/xj_scan.py --vehicle trx --cli DEMO` before the truck. Bluetooth adapters (`bt:` classic, `ble:` BLE) are TRX-only; see [docs/trx.md](docs/trx.md#bluetooth-adapters).
 
 ## Start here
 
 | The person wants to… | Follow |
 |---|---|
 | Hook up a 2023 Ram 1500 TRX | [docs/trx.md](docs/trx.md) |
+| Connect a Bluetooth OBD adapter to the TRX | [docs/trx.md — Bluetooth adapters](docs/trx.md#bluetooth-adapters) |
 | Set the Jeep up for the first time | [.claude/skills/hookup/SKILL.md](.claude/skills/hookup/SKILL.md) |
 | Read codes, watch live data, log a drive | [.claude/skills/scan/SKILL.md](.claude/skills/scan/SKILL.md) |
 | Fix "it's wired but nothing answers" | [.claude/skills/first-contact/SKILL.md](.claude/skills/first-contact/SKILL.md) |
@@ -45,6 +46,12 @@ python3 -m venv .venv && .venv/bin/pip install -r pc/requirements.txt
 .venv/bin/python pc/xj_scan.py --cli auto --o2       # O2 sensor only, ~20 readings a second
 .venv/bin/python pc/xj_scan.py --cli auto --all      # everything this computer answers
 .venv/bin/python tools/summarize.py pc/logs/xj_XXXX.csv
+# TRX Bluetooth (classic SPP):
+.venv/bin/python pc/xj_scan.py --scan-bt
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli bt:AA:BB:CC:DD:EE:FF
+# TRX Bluetooth (BLE, requires bleak):
+.venv/bin/pip install bleak>=0.21
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli ble:AA:BB:CC:DD:EE:FF
 ```
 
 `auto` finds the Nano's serial port. Close anything else that has the port open (Arduino's Serial Monitor) first.
