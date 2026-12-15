@@ -31,17 +31,45 @@ The agent reads [AGENTS.md](AGENTS.md) and walks you through it one step at a ti
 
 ## Doing it by hand
 
+This runs offline. The only Python package is `pyserial`. `DEMO` is a simulated 1994 4.0L, so the laptop side can be proven before the Arduino or the car is connected.
+
+On Debian or Ubuntu, install the venv module first. The window also needs Tk:
+
+```sh
+sudo apt install python3-venv python3-tk
+```
+
+Then, from the repo root:
+
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r pc/requirements.txt
-.venv/bin/python pc/xj_scan.py --cli DEMO       # a simulated Jeep, to check your laptop side works
 
+.venv/bin/python pc/xj_scan.py --cli DEMO --seconds 5   # simulated Jeep, then it stops
+.venv/bin/python pc/xj_scan.py                          # the window: pick DEMO, Connect, Start live data
+```
+
+Logs land in `pc/logs/` (gitignored). Summarize one with:
+
+```sh
+.venv/bin/python tools/summarize.py pc/logs/xj_XXXX.csv
+```
+
+Fuel trim in those logs is **counts from 128**, not a percent. 128 (logged as 0) means no correction. See [docs/parameters.md](docs/parameters.md).
+
+Flash the Nano only when you are ready to wire it. On macOS:
+
+```sh
 brew install arduino-cli && arduino-cli core install arduino:avr
 arduino-cli compile --upload -p /dev/cu.usbserial-XXXX --fqbn arduino:avr:nano:cpu=atmega328old arduino/xj_bridge
+```
 
+On Linux, install [Arduino CLI](https://arduino.github.io/arduino-cli/installation/), run the same `core install`, and pass the port the Nano actually shows (often `/dev/ttyUSB0` on a CH340 clone). Close the Arduino Serial Monitor before the scanner, or the port is busy.
+
+```sh
 .venv/bin/python pc/xj_scan.py --cli auto       # key ON: fault codes, then live data logged to pc/logs/
 ```
 
-Wiring, the breadboard layout and troubleshooting are in [docs/](docs/).
+`auto` finds the Nano. Wiring, the breadboard layout and troubleshooting are in [docs/](docs/).
 
 ## What's in here
 

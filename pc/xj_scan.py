@@ -270,12 +270,19 @@ def run_gui():
     port_box.pack(side="left", padx=4)
 
     def refresh_ports():
-        ports = []
-        if list_ports:
-            ports = [f"{p.device} - {p.description}" for p in list_ports.comports()]
-        port_box["values"] = ports + ["DEMO - simulated Jeep"]
-        if not port_var.get():
-            port_var.set(port_box["values"][0])
+        found = list(list_ports.comports()) if list_ports else []
+        ports = [f"{p.device} - {p.description}" for p in found]
+        choices = ports + ["DEMO - simulated Jeep"]
+        port_box["values"] = choices
+        if port_var.get() in choices:
+            return
+        # Same idea as --cli auto: a built-in serial port (ttyS0, COM1) is not the Nano.
+        names = ("usbserial", "wchusbserial", "usbmodem", "ttyUSB", "ttyACM")
+        for p, label in zip(found, ports):
+            if p.vid == 0x1A86 or any(n in (p.device or "") for n in names):
+                port_var.set(label)
+                return
+        port_var.set("DEMO - simulated Jeep")
 
     ttk.Button(top, text="Refresh", command=refresh_ports).pack(side="left")
     refresh_ports()
@@ -292,11 +299,51 @@ def run_gui():
     connect_btn = ttk.Button(top, text="Connect")
     connect_btn.pack(side="left", padx=8)
 
-    # middle: parameter picks on the left, live values on the right
+    # middle: parameter picks on the left, live values on the right.
+    # The list is taller than the default window, so it scrolls. Otherwise it
+    # pushes the console (fault codes, connection messages) out of sight.
     mid = ttk.Frame(root, padding=6)
     mid.pack(fill="both", expand=True)
-    picks = ttk.LabelFrame(mid, text="Parameters", padding=6)
-    picks.pack(side="left", fill="y")
+    picks_wrap = ttk.Frame(mid)
+    picks_wrap.pack(side="left", fill="y")
+    picks_canvas = tk.Canvas(picks_wrap, width=270, highlightthickness=0,
+                             background=style.lookup("TFrame", "background"))
+    picks_scroll = ttk.Scrollbar(picks_wrap, orient="vertical", command=picks_canvas.yview)
+    picks_canvas.configure(yscrollcommand=picks_scroll.set)
+    picks_scroll.pack(side="right", fill="y")
+    picks_canvas.pack(side="left", fill="y", expand=True)
+    picks = ttk.LabelFrame(picks_canvas, text="Parameters", padding=6)
+    picks_window = picks_canvas.create_window((0, 0), window=picks, anchor="nw")
+
+    def _fit_picks(_event=None):
+        picks_canvas.configure(scrollregion=picks_canvas.bbox("all"))
+        picks_canvas.itemconfigure(picks_window, width=picks_canvas.winfo_width())
+
+    picks.bind("<Configure>", _fit_picks)
+
+    def _over_picks(event):
+        w = root.winfo_containing(event.x_root, event.y_root)
+        while w is not None:
+            if w == picks_wrap:
+                return True
+            w = w.master
+        return False
+
+    def _wheel(event):
+        if not _over_picks(event):
+            return
+        if getattr(event, "num", None) == 4:
+            picks_canvas.yview_scroll(-3, "units")
+        elif getattr(event, "num", None) == 5:
+            picks_canvas.yview_scroll(3, "units")
+        else:
+            picks_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        return "break"
+
+    root.bind_all("<Button-4>", _wheel)
+    root.bind_all("<Button-5>", _wheel)
+    root.bind_all("<MouseWheel>", _wheel)
+
     pick_vars = {}
     for p in PARAMS:
         v = tk.BooleanVar(value=p.default_on)
