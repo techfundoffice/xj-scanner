@@ -175,15 +175,23 @@ def describe_dtc(code):
 
 
 def parse_dtcs(payload):
-    """DTC pairs after the service echo. A leading count byte (odd length) is skipped."""
-    if not payload:
+    """Decode DTC pairs from a CAN Mode 03/07/0A reply.
+
+    Layout: <43|47|4A> <count> <DTC pairs …> [0000 padding]
+    payload[0] is the service echo byte.
+    payload[1] is the count of DTCs (not pairs of bytes).
+    The remaining bytes are DTC pairs; 0000 padding is dropped.
+    """
+    if len(payload) < 2:
         return []
-    body = payload[1:]
-    if len(body) % 2 == 1:
-        body = body[1:]
+    count = payload[1]
+    body = payload[2:]
     codes = []
-    for i in range(0, len(body) - 1, 2):
-        a, b = body[i], body[i + 1]
+    for i in range(count):
+        offset = i * 2
+        if offset + 1 >= len(body):
+            break
+        a, b = body[offset], body[offset + 1]
         if a == 0 and b == 0:
             continue
         codes.append(format_dtc(a, b))
@@ -274,11 +282,11 @@ class TruckModel:
         if mode == 0x01:
             return self._mode01(payload)
         if mode == 0x03:
-            return bytes([0x43, 0x03, 0x00, 0x01, 0x71])  # P0300, P0171
+            return bytes([0x43, 0x02, 0x03, 0x00, 0x01, 0x71])  # count=2: P0300, P0171
         if mode == 0x07:
-            return bytes([0x47])
+            return bytes([0x47, 0x00])  # count=0, no pending codes
         if mode == 0x0A:
-            return bytes([0x4A])
+            return bytes([0x4A, 0x00])  # count=0, no permanent codes
         if mode == 0x09 and len(payload) > 1 and payload[1] == 0x02:
             vin = b"DEMOTRXSIMULATED1"  # 17 chars, obviously not a real VIN
             return bytes([0x49, 0x02, 0x01]) + vin
@@ -475,16 +483,47 @@ class ElmTransport:
             raise LinkError(f"NO DATA for {cmd}")
         if "UNABLE" in text.upper() or "ERROR" in text.upper() or "CAN ERROR" in text.upper():
             raise LinkError(text.strip())
-        data = []
-        for token in text.replace("\r", " ").replace("\n", " ").split():
-            if len(token) == 2:
+
+        # Split into lines; each non-empty line is one ECU's contribution.
+        lines = [l.strip() for l in text.replace("\r", "\n").split("\n") if l.strip()]
+
+        # Detect ELM327 multi-frame ISO-TP output: first line is the total byte
+        # count in hex (e.g. "014"), each following line starts with a frame
+        # index like "0:" or "1:".
+        if lines and all(c in "0123456789ABCDEFabcdef" for c in lines[0]) and len(lines[0]) == 3:
+            # Looks like a multi-frame header.  Collect data from continuation lines.
+            raw = bytearray()
+            for line in lines[1:]:
+                # Strip optional "N:" prefix
+                colon = line.find(":")
+                if colon >= 0:
+                    line = line[colon + 1:]
+                # Remove any spaces then decode as continuous hex
+                line = line.replace(" ", "")
+                if len(line) % 2 != 0:
+                    line = line[:-1]  # drop trailing nibble if uneven
                 try:
-                    data.append(int(token, 16))
+                    raw += bytes.fromhex(line)
                 except ValueError:
                     pass
-        if not data:
-            raise LinkError(f"No OBD bytes in reply to {cmd}: {text.strip()!r}")
-        return bytes(data)
+            if raw:
+                return bytes(raw)
+
+        # Normal response: take the first line that yields valid OBD bytes.
+        # Multiple lines = multiple ECUs; return the first complete response.
+        for line in lines:
+            # Remove internal spaces so both "41 0C 1A F8" and "410C1AF8" work.
+            compact = line.replace(" ", "")
+            if len(compact) % 2 != 0:
+                compact = compact[:-1]
+            try:
+                data = bytes.fromhex(compact)
+            except ValueError:
+                continue
+            if data:
+                return data
+
+        raise LinkError(f"No OBD bytes in reply to {cmd}: {text.strip()!r}")
 
     def _command(self, cmd, timeout):
         if self.on_raw:
