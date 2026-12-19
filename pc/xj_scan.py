@@ -1,7 +1,8 @@
 """XJ Scan: live engine data from a 1991-1995 Jeep, a 2023 Ram 1500 TRX, or a 2012 Toyota FJ Cruiser.
 
-    python3 xj_scan.py                         window for the Jeep (DEMO is a simulated 4.0L)
-    python3 xj_scan.py --cli DEMO              text mode against the simulated Jeep
+    python3 xj_scan.py                         window for the 2012 FJ Cruiser (the default vehicle)
+    python3 xj_scan.py --cli DEMO              text mode against the simulated FJ Cruiser
+    python3 xj_scan.py --vehicle xj --cli DEMO text mode against the simulated Jeep
     python3 xj_scan.py --vehicle trx --cli DEMO
                                                text mode against a simulated 6.2L TRX
     python3 xj_scan.py --vehicle trx           window for the TRX (DEMO, an ELM327, or the CAN bridge)
@@ -25,6 +26,9 @@ from fj_obd import (
 )
 from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
+
+# The vehicle used when --vehicle is not given (CLI and window).
+DEFAULT_VEHICLE = "fj"
 
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 
@@ -286,7 +290,7 @@ class Worker(threading.Thread):
         self.events.put(("values", (values, rate, errors)))
 
 
-def run_gui(initial_vehicle="xj"):
+def run_gui(initial_vehicle=DEFAULT_VEHICLE):
     import tkinter as tk
     from tkinter import messagebox, ttk
 
@@ -617,9 +621,9 @@ def run_gui(initial_vehicle="xj"):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--vehicle", choices=["xj", "trx", "fj"], default="xj",
-                    help="xj: 1991-95 Jeep SCI (default). trx: 2023 Ram 1500 TRX, standard OBD-II. "
-                         "fj: 2012 Toyota FJ Cruiser, standard OBD-II plus Toyota ATF/gear reads")
+    ap.add_argument("--vehicle", choices=["xj", "trx", "fj"], default=DEFAULT_VEHICLE,
+                    help="xj: 1991-95 Jeep SCI. trx: 2023 Ram 1500 TRX, standard OBD-II. "
+                         "fj: 2012 Toyota FJ Cruiser (default), standard OBD-II plus Toyota ATF/gear reads")
     ap.add_argument("--clear-codes", action="store_true",
                     help="FJ only, with --cli: clear fault codes (Mode 04) after typing YES")
     ap.add_argument("--yes", action="store_true", help="with --clear-codes: skip the YES prompt")
@@ -735,7 +739,7 @@ def main():
         except LinkError as e:
             sys.exit(f"ERROR: {e}")
     else:
-        run_gui()
+        run_gui("xj")
 
 
 if __name__ == "__main__":

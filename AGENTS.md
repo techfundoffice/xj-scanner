@@ -26,7 +26,7 @@ Reference, read when a step needs it:
 
 1. **Never let anything be connected to a 12 V cavity.** On the test car that is cavity 6. Have the person measure every cavity with the key ON before any wire goes in. Wire color is not evidence: ground and the 12 V cavity share a color on the test car.
 2. **Every Jeep measurement in this repo comes from one car** (1994 Cherokee XJ 4.0L, PCM 56030117). Treat it as what to expect, then confirm on theirs. If their numbers differ, stop and work out why before connecting. The TRX DEMO numbers are simulated, not measured on a truck.
-3. **Prove the laptop side first.** Run `pc/xj_scan.py --cli DEMO` before touching the car, so a later failure can only be wiring.
+3. **Prove the laptop side first.** Run `pc/xj_scan.py --vehicle xj --cli DEMO` before touching the car, so a later failure can only be wiring.
 4. **Reading is safe; three things are not just reading.** Ask before each one, and say what it does:
    - erasing fault codes (`17`) also clears what the computer has learned about fuel;
    - `23 02` resets the learned fuel trim;
@@ -38,12 +38,13 @@ Reference, read when a step needs it:
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r pc/requirements.txt
-.venv/bin/python pc/xj_scan.py --cli DEMO            # simulated Jeep
+.venv/bin/python pc/xj_scan.py --cli DEMO            # simulated FJ Cruiser (the default)
+.venv/bin/python pc/xj_scan.py --vehicle xj --cli DEMO   # simulated Jeep
 .venv/bin/python pc/xj_scan.py --vehicle trx --cli DEMO  # simulated 2023 Ram TRX
-.venv/bin/python pc/xj_scan.py --cli auto            # codes, then live data to pc/logs/xj_<date>.csv
-.venv/bin/python pc/xj_scan.py --cli auto --codes    # fault codes only
-.venv/bin/python pc/xj_scan.py --cli auto --o2       # O2 sensor only, ~20 readings a second
-.venv/bin/python pc/xj_scan.py --cli auto --all      # everything this computer answers
+.venv/bin/python pc/xj_scan.py --vehicle xj --cli auto            # codes, then live data to pc/logs/xj_<date>.csv
+.venv/bin/python pc/xj_scan.py --vehicle xj --cli auto --codes    # fault codes only
+.venv/bin/python pc/xj_scan.py --vehicle xj --cli auto --o2       # O2 sensor only, ~20 readings a second
+.venv/bin/python pc/xj_scan.py --vehicle xj --cli auto --all      # everything this computer answers
 .venv/bin/python tools/summarize.py pc/logs/xj_XXXX.csv
 ```
 

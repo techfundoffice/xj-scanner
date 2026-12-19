@@ -163,6 +163,10 @@ def test_obdb_recorded_decode():
 
 def test_cli():
     r = run_cli("--vehicle", "fj", "--cli", "DEMO", "--seconds", "1")
+    # With no --vehicle the FJ is the default, in text mode too.
+    d = run_cli("--cli", "DEMO", "--seconds", "1")
+    check(d.returncode == 0 and "FJ" in d.stdout and "Jeep" not in d.stdout,
+          "no --vehicle should run the FJ demo\n" + d.stdout + d.stderr)
     check(r.returncode == 0, r.stdout + r.stderr)
     for text in ("FJ Cruiser", "P0456", "Mass air flow", "ATF pan temp", "Gear"):
         check(text in r.stdout, f"FJ CLI output missing {text!r}\n{r.stdout}")
@@ -215,11 +219,12 @@ def test_gui_dropdown():
 
     tk.Misc.mainloop = fake_mainloop
     try:
-        xj_scan.run_gui("fj")
+        xj_scan.run_gui()  # no argument: the window should open on the default vehicle, the FJ
     finally:
         tk.Misc.mainloop = real_mainloop
     check("2012 Toyota FJ Cruiser" in found, f"dropdown values {found}")
     check(titles and titles[0].startswith("FJ Scan"), f"window title {titles!r}")
+    check("DEMO - simulated FJ Cruiser" in found, f"port list should offer the FJ demo: {found}")
 
 
 if __name__ == "__main__":
