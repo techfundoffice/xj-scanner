@@ -424,7 +424,8 @@ class FakeBridge:
             0x0C: 32,
             0x41: 0,
             0x3B: 0x02 if warm > 0.4 else 0x01,
-            0x0E: 2,
+            # 128 is no correction. 126 is two counts of fuel removed, inside the 108..168 clamp.
+            0x0E: 126,
             0x06: 1.8 / 0.0196,
             0x1C: 2.9 / 0.0196,
             0x40: 1.4 / 0.0196,
