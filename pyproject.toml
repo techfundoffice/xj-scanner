@@ -23,6 +23,7 @@ xj-drive-report  = "drive_report_tool:main"
 # All modules are flat (no package prefix) and sourced from pc/.
 # summarize_tool.py and drive_report_tool.py also live in pc/ and wrap the
 # tools/ scripts so the entry points work without tools/ on sys.path.
+packages = ["reference"]
 py-modules = [
     "xj_scan",
     "xj_protocol",
@@ -44,4 +45,8 @@ py-modules = [
 
 [tool.setuptools.package-data]
 # Flat modules: ship the FJ PID definitions and mechanic reference JSON beside them.
-"" = ["fj_enhanced_pids.json", "reference/*.json"]
+"reference" = ["*.json"]
+
+# Root-level data file next to the flat modules (the FJ Toyota PID definitions).
+[tool.setuptools.data-files]
+"." = ["pc/fj_enhanced_pids.json"]

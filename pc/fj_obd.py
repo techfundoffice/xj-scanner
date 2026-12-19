@@ -24,6 +24,7 @@ See pc/fj_enhanced_pids.json for the full attribution.
 
 import json
 import os
+import sys
 import time
 
 from trx_obd import (
@@ -76,7 +77,18 @@ ENH_LOCKUP = "FJ_TQC_LOCKUP"
 
 # Load the enhanced PID definitions from the companion JSON file.
 _HERE = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(_HERE, "fj_enhanced_pids.json"), encoding="utf-8") as _f:
+
+
+def _enhanced_pids_path():
+    """Repo checkout: next to this module. Installed package: data-files put it in sys.prefix."""
+    beside = os.path.join(_HERE, "fj_enhanced_pids.json")
+    if os.path.exists(beside):
+        return beside
+    installed = os.path.join(sys.prefix, "fj_enhanced_pids.json")
+    return installed if os.path.exists(installed) else beside
+
+
+with open(_enhanced_pids_path(), encoding="utf-8") as _f:
     ENHANCED_PID_DEFS = json.load(_f)
 
 
