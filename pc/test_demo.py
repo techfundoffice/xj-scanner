@@ -70,7 +70,7 @@ def test_trx_can_isotp():
 
 def test_cli():
     env = os.environ.copy()
-    xj = subprocess.run([sys.executable, "xj_scan.py", "--cli", "DEMO", "--codes"],
+    xj = subprocess.run([sys.executable, "xj_scan.py", "--vehicle", "xj", "--cli", "DEMO", "--codes"],
                         cwd=HERE, capture_output=True, text=True)
     check(xj.returncode == 0 and "1C" in xj.stdout, xj.stdout + xj.stderr)
     trx = subprocess.run(

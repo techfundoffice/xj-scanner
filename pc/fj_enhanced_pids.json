@@ -1,0 +1,59 @@
+{
+  "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/e77911ab6de3a5f79598130fc61c59b2b6308f7d/signalsets/v3/default.json",
+  "file": "signalsets/v3/default.json",
+  "commit": "e77911ab6de3a5f79598130fc61c59b2b6308f7d",
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "attribution": "Toyota FJ Cruiser enhanced PID definitions from OBDb (https://github.com/OBDb), licensed CC BY-SA 4.0.",
+  "model_year": 2012,
+  "note": "Signals confirmed supported on model year 2012 by recorded OBDb test responses in t2012/command_support.yaml and t2012c/. The dbgfilter fields in default.json disagree for 2012; the recorded responses are authoritative.",
+  "signals": [
+    {
+      "id": "FJ_ATF_PAN_T",
+      "name": "ATF pan temp (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 82",
+      "data_bytes": [0, 1],
+      "formula": "(A*256+B)/256 - 40 degC",
+      "unit": "degC",
+      "display_unit": "degF",
+      "note": "Bytes 0 and 1 of the response data (after the 0x61 0x82 service/cmd echo). Formula: (A*256+B)/256 - 40 degC."
+    },
+    {
+      "id": "FJ_ATF_TQC_T",
+      "name": "ATF torque converter temp (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 82",
+      "data_bytes": [2, 3],
+      "formula": "(C*256+D)/256 - 40 degC",
+      "unit": "degC",
+      "display_unit": "degF",
+      "note": "Bytes 2 and 3 of the response data. Formula: (C*256+D)/256 - 40 degC."
+    },
+    {
+      "id": "FJ_GEAR",
+      "name": "Gear (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 85",
+      "data_byte": 0,
+      "formula": "first data byte, range 1-5",
+      "unit": "",
+      "note": "First data byte (after the 0x61 0x85 service/cmd echo). Value is current gear 1-5."
+    },
+    {
+      "id": "FJ_TQC_LOCKUP",
+      "name": "Torque converter lock-up (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 85",
+      "data_byte": 1,
+      "bit": 7,
+      "formula": "bit 7 (MSB) of the second data byte, 1=locked, 0=open",
+      "unit": "on/off",
+      "note": "Second data byte (after the 0x61 0x85 service/cmd echo). Bit 7 (MSB) set means torque converter is locked up."
+    }
+  ]
+}
