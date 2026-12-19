@@ -1,0 +1,663 @@
+{
+  "description": "Shared generic SAE J2012 OBD-II P0xxx diagnostic trouble code meanings, common causes, and baseline diagnostic checks.",
+  "source": "https://www.obd-codes.com/trouble_codes/",
+  "codes": {
+    "P0016": {
+      "meaning": "Crankshaft Position - Camshaft Position Correlation (Bank 1 Sensor A)",
+      "likely_causes": [
+        "Stretched timing chain or worn tensioner/guides",
+        "Low or dirty engine oil affecting VVT-i oil control valve",
+        "Faulty VVT-i oil control valve (OCV) or cam phaser",
+        "Faulty CKP or CMP sensor or wiring"
+      ],
+      "checks": [
+        "Check engine oil level and condition first",
+        "Inspect Bank 1 VVT-i OCV screen and operation",
+        "Compare live CKP/CMP correlation and timing marks"
+      ],
+      "source": "https://www.obd-codes.com/p0016"
+    },
+    "P0018": {
+      "meaning": "Crankshaft Position - Camshaft Position Correlation (Bank 2 Sensor A)",
+      "likely_causes": [
+        "Stretched timing chain or worn tensioner/guides",
+        "Low or dirty engine oil affecting VVT-i oil control valve",
+        "Faulty Bank 2 VVT-i OCV or cam phaser",
+        "Faulty CKP or Bank 2 CMP sensor/wiring"
+      ],
+      "checks": [
+        "Check engine oil level and condition",
+        "Inspect Bank 2 VVT-i OCV screen and electrical resistance",
+        "Verify mechanical timing alignment if code persists"
+      ],
+      "source": "https://www.obd-codes.com/p0018"
+    },
+    "P0031": {
+      "meaning": "HO2S / A/F Sensor Heater Control Circuit Low (Bank 1 Sensor 1)",
+      "likely_causes": [
+        "Open or shorted heater element in Bank 1 Sensor 1 A/F sensor",
+        "Blown A/F HEATER fuse",
+        "Damaged harness or corroded connector near exhaust",
+        "ECM driver fault"
+      ],
+      "checks": [
+        "Check A/F HEATER fuse (15 A in engine bay)",
+        "Measure heater element resistance across sensor heater pins",
+        "Verify 12 V supply and ECM ground control at connector"
+      ],
+      "source": "https://www.obd-codes.com/p0031"
+    },
+    "P0051": {
+      "meaning": "HO2S / A/F Sensor Heater Control Circuit Low (Bank 2 Sensor 1)",
+      "likely_causes": [
+        "Open or shorted heater element in Bank 2 Sensor 1 A/F sensor",
+        "Blown A/F HEATER fuse",
+        "Damaged harness or connector",
+        "ECM driver fault"
+      ],
+      "checks": [
+        "Check A/F HEATER fuse (15 A in engine bay)",
+        "Measure heater resistance on Bank 2 Sensor 1",
+        "Verify 12 V supply and ECM ground control at connector"
+      ],
+      "source": "https://www.obd-codes.com/p0051"
+    },
+    "P0101": {
+      "meaning": "Mass or Volume Air Flow (MAF) Circuit Range/Performance",
+      "likely_causes": [
+        "Contaminated or failing MAF sensor element",
+        "Unmetered air leak downstream of MAF (intake boot, vacuum hose)",
+        "Restricted air filter or cyclone pre-cleaner",
+        "Wiring or connector corrosion"
+      ],
+      "checks": [
+        "Inspect intake ducting and clamps for leaks",
+        "Check air filter and clean MAF with dedicated MAF cleaner",
+        "Verify idle MAF reading (~3–5 g/s warm idle) and smooth rise with RPM"
+      ],
+      "source": "https://www.obd-codes.com/p0101"
+    },
+    "P0102": {
+      "meaning": "Mass or Volume Air Flow (MAF) Circuit Low Input",
+      "likely_causes": [
+        "Unplugged or damaged MAF sensor connector",
+        "Open or short-to-ground in MAF signal or power wire",
+        "Failed MAF sensor"
+      ],
+      "checks": [
+        "Verify MAF connector is seated and pins are clean",
+        "Check 5 V / 12 V supply and ground at MAF harness",
+        "Observe live MAF g/s with key on and engine running"
+      ],
+      "source": "https://www.obd-codes.com/p0102"
+    },
+    "P0113": {
+      "meaning": "Intake Air Temperature (IAT) Sensor Circuit High Input",
+      "likely_causes": [
+        "Open circuit in IAT sensor (integrated in MAF housing)",
+        "Unplugged MAF/IAT connector",
+        "Damaged harness wire"
+      ],
+      "checks": [
+        "Inspect MAF/IAT connector and harness",
+        "Read live IAT value (open circuit reads ~-40 C / -40 F)",
+        "Test IAT thermistor resistance against ambient temperature"
+      ],
+      "source": "https://www.obd-codes.com/p0113"
+    },
+    "P0117": {
+      "meaning": "Engine Coolant Temperature (ECT) Circuit Low Input",
+      "likely_causes": [
+        "Short to ground in ECT signal circuit",
+        "Faulty ECT sensor",
+        "Severe overheating (rare)"
+      ],
+      "checks": [
+        "Read live ECT when cold (shorted circuit reads >130 C / 266 F)",
+        "Unplug ECT sensor and see if scan tool drops to -40 C",
+        "Inspect ECT harness for chafing"
+      ],
+      "source": "https://www.obd-codes.com/p0117"
+    },
+    "P0118": {
+      "meaning": "Engine Coolant Temperature (ECT) Circuit High Input",
+      "likely_causes": [
+        "Open circuit in ECT sensor or harness",
+        "Corroded or disconnected ECT plug",
+        "Faulty ECT sensor"
+      ],
+      "checks": [
+        "Check ECT connector seating and wiring continuity",
+        "Read live ECT (open circuit reads -40 C / -40 F)",
+        "Measure ECT sensor resistance cold vs warm"
+      ],
+      "source": "https://www.obd-codes.com/p0118"
+    },
+    "P0121": {
+      "meaning": "Throttle/Pedal Position Sensor/Switch 'A' Circuit Range/Performance",
+      "likely_causes": [
+        "Carbon buildup sticking electronic throttle plate",
+        "Faulty TPS sensor in throttle body",
+        "Poor connector contact or wiring resistance"
+      ],
+      "checks": [
+        "Inspect and clean throttle body bore/plate",
+        "Check live TPS voltage sweep smoothly from closed to WOT",
+        "Inspect throttle body connector and ETCS fuse"
+      ],
+      "source": "https://www.obd-codes.com/p0121"
+    },
+    "P0128": {
+      "meaning": "Coolant Thermostat (Coolant Temperature Below Thermostat Regulating Temperature)",
+      "likely_causes": [
+        "Thermostat stuck open",
+        "Low coolant level or trapped air",
+        "Biased/slow ECT sensor"
+      ],
+      "checks": [
+        "Check coolant level in radiator and overflow reservoir when cold",
+        "Monitor live ECT warmup time to ~185–195 F",
+        "Replace thermostat if ECT stays cool at highway speed"
+      ],
+      "source": "https://www.obd-codes.com/p0128"
+    },
+    "P0135": {
+      "meaning": "O2 Sensor Heater Circuit Malfunction (Bank 1 Sensor 1)",
+      "likely_causes": [
+        "Failed heater circuit in Bank 1 Sensor 1",
+        "Blown heater fuse",
+        "Open/shorted harness"
+      ],
+      "checks": [
+        "Check A/F HEATER fuse",
+        "Measure sensor heater resistance",
+        "Verify power and ground at sensor connector"
+      ],
+      "source": "https://www.obd-codes.com/p0135"
+    },
+    "P0138": {
+      "meaning": "O2 Sensor Circuit High Voltage (Bank 1 Sensor 2)",
+      "likely_causes": [
+        "Faulty downstream Bank 1 Sensor 2 O2 sensor",
+        "Short to voltage in O2 signal wire",
+        "Rich running condition on Bank 1"
+      ],
+      "checks": [
+        "Monitor live B1S2 voltage (normal ~0.1–0.9 V; stuck >1.0 V indicates sensor/wiring fault)",
+        "Check fuel trims on Bank 1",
+        "Inspect downstream O2 wiring near exhaust"
+      ],
+      "source": "https://www.obd-codes.com/p0138"
+    },
+    "P0155": {
+      "meaning": "O2 Sensor Heater Circuit Malfunction (Bank 2 Sensor 1)",
+      "likely_causes": [
+        "Failed heater circuit in Bank 2 Sensor 1",
+        "Blown heater fuse",
+        "Open/shorted harness"
+      ],
+      "checks": [
+        "Check A/F HEATER fuse",
+        "Measure sensor heater resistance",
+        "Verify power and ground at sensor connector"
+      ],
+      "source": "https://www.obd-codes.com/p0155"
+    },
+    "P0158": {
+      "meaning": "O2 Sensor Circuit High Voltage (Bank 2 Sensor 2)",
+      "likely_causes": [
+        "Faulty downstream Bank 2 Sensor 2 O2 sensor",
+        "Short to voltage in O2 signal wire",
+        "Rich running condition on Bank 2"
+      ],
+      "checks": [
+        "Monitor live B2S2 voltage",
+        "Check fuel trims on Bank 2",
+        "Inspect downstream O2 harness"
+      ],
+      "source": "https://www.obd-codes.com/p0158"
+    },
+    "P0171": {
+      "meaning": "System Too Lean (Bank 1)",
+      "likely_causes": [
+        "Vacuum leak or cracked intake hose/PCV line",
+        "Dirty or under-reporting MAF sensor",
+        "Weak fuel pump, clogged fuel filter, or dirty injector",
+        "Exhaust leak ahead of Bank 1 Sensor 1 A/F sensor"
+      ],
+      "checks": [
+        "Compare STFT/LTFT on Bank 1 vs Bank 2 at idle and 2500 RPM (high at idle only = vacuum leak; high at load = fuel/MAF)",
+        "Clean MAF sensor and inspect intake/PCV hoses",
+        "Check for exhaust leaks upstream of B1S1"
+      ],
+      "source": "https://www.obd-codes.com/p0171"
+    },
+    "P0172": {
+      "meaning": "System Too Rich (Bank 1)",
+      "likely_causes": [
+        "Leaking fuel injector or excessive fuel pressure",
+        "Purge valve stuck open",
+        "Skewed MAF or A/F sensor reading",
+        "Restricted air intake"
+      ],
+      "checks": [
+        "Check Bank 1 vs Bank 2 negative fuel trims",
+        "Check EVAP purge valve for vacuum leak when unpowered",
+        "Inspect air filter and MAF readings"
+      ],
+      "source": "https://www.obd-codes.com/p0172"
+    },
+    "P0174": {
+      "meaning": "System Too Lean (Bank 2)",
+      "likely_causes": [
+        "Vacuum leak affecting Bank 2 or both banks",
+        "Dirty MAF sensor",
+        "Low fuel pressure or Bank 2 injector issue",
+        "Exhaust leak upstream of Bank 2 Sensor 1"
+      ],
+      "checks": [
+        "Compare Bank 1 and Bank 2 LTFT/STFT at idle vs 2500 RPM",
+        "Smoke-test intake and vacuum lines",
+        "Clean MAF sensor and check fuel pressure"
+      ],
+      "source": "https://www.obd-codes.com/p0174"
+    },
+    "P0175": {
+      "meaning": "System Too Rich (Bank 2)",
+      "likely_causes": [
+        "Leaking Bank 2 fuel injector",
+        "High fuel pressure or stuck EVAP purge valve",
+        "Skewed MAF or Bank 2 A/F sensor"
+      ],
+      "checks": [
+        "Compare Bank 1 and Bank 2 fuel trims",
+        "Check EVAP purge valve and fuel pressure",
+        "Inspect MAF and A/F sensor readings"
+      ],
+      "source": "https://www.obd-codes.com/p0175"
+    },
+    "P0300": {
+      "meaning": "Random/Multiple Cylinder Misfire Detected",
+      "likely_causes": [
+        "Worn spark plugs or failing ignition coils",
+        "Vacuum leak or low fuel pressure",
+        "Dirty MAF sensor or fuel injectors",
+        "Low compression or VVT-i timing issue"
+      ],
+      "checks": [
+        "Check for companion cylinder-specific codes (P0301–P0306) or lean codes (P0171/P0174)",
+        "Inspect spark plugs (DENSO SK20HR11) and coil boots",
+        "Check fuel trims, fuel pressure, and vacuum leaks"
+      ],
+      "source": "https://www.obd-codes.com/p0300"
+    },
+    "P0301": {
+      "meaning": "Cylinder 1 Misfire Detected",
+      "likely_causes": [
+        "Worn spark plug or failing ignition coil on Cylinder 1 (Bank 1 front)",
+        "Fuel injector fault on Cylinder 1",
+        "Low cylinder compression or intake leak"
+      ],
+      "checks": [
+        "Swap Cylinder 1 ignition coil with another cylinder and see if misfire moves",
+        "Inspect Cylinder 1 spark plug condition",
+        "Check injector pulse/resistance and compression if needed"
+      ],
+      "source": "https://www.obd-codes.com/p0301"
+    },
+    "P0302": {
+      "meaning": "Cylinder 2 Misfire Detected",
+      "likely_causes": [
+        "Worn spark plug or failing ignition coil on Cylinder 2 (Bank 2 front)",
+        "Fuel injector fault on Cylinder 2",
+        "Low compression or intake leak"
+      ],
+      "checks": [
+        "Swap Cylinder 2 coil with another cylinder to isolate coil vs plug/injector",
+        "Inspect Cylinder 2 spark plug",
+        "Test injector and compression if misfire stays on Cyl 2"
+      ],
+      "source": "https://www.obd-codes.com/p0302"
+    },
+    "P0303": {
+      "meaning": "Cylinder 3 Misfire Detected",
+      "likely_causes": [
+        "Worn spark plug or failing ignition coil on Cylinder 3 (Bank 1 middle)",
+        "Fuel injector fault on Cylinder 3",
+        "Low compression"
+      ],
+      "checks": [
+        "Swap Cylinder 3 coil with another cylinder",
+        "Inspect Cylinder 3 spark plug",
+        "Check injector and compression if misfire remains"
+      ],
+      "source": "https://www.obd-codes.com/p0303"
+    },
+    "P0304": {
+      "meaning": "Cylinder 4 Misfire Detected",
+      "likely_causes": [
+        "Worn spark plug or failing ignition coil on Cylinder 4 (Bank 2 middle)",
+        "Fuel injector fault on Cylinder 4",
+        "Low compression"
+      ],
+      "checks": [
+        "Swap Cylinder 4 coil with another cylinder",
+        "Inspect Cylinder 4 spark plug",
+        "Check injector and compression if misfire remains"
+      ],
+      "source": "https://www.obd-codes.com/p0304"
+    },
+    "P0305": {
+      "meaning": "Cylinder 5 Misfire Detected",
+      "likely_causes": [
+        "Worn spark plug or failing ignition coil on Cylinder 5 (Bank 1 rear)",
+        "Fuel injector fault on Cylinder 5",
+        "Low compression"
+      ],
+      "checks": [
+        "Swap Cylinder 5 coil with another cylinder",
+        "Inspect Cylinder 5 spark plug",
+        "Check injector and compression if misfire remains"
+      ],
+      "source": "https://www.obd-codes.com/p0305"
+    },
+    "P0306": {
+      "meaning": "Cylinder 6 Misfire Detected",
+      "likely_causes": [
+        "Worn spark plug or failing ignition coil on Cylinder 6 (Bank 2 rear)",
+        "Fuel injector fault on Cylinder 6",
+        "Low compression"
+      ],
+      "checks": [
+        "Swap Cylinder 6 coil with another cylinder",
+        "Inspect Cylinder 6 spark plug",
+        "Check injector and compression if misfire remains"
+      ],
+      "source": "https://www.obd-codes.com/p0306"
+    },
+    "P0325": {
+      "meaning": "Knock Sensor 1 Circuit Malfunction (Bank 1)",
+      "likely_causes": [
+        "Rodent-chewed knock sensor sub-harness in engine V-valley",
+        "Failed Bank 1 knock sensor",
+        "Open or shorted knock sensor wiring"
+      ],
+      "checks": [
+        "Check knock sensor harness continuity from ECM connector",
+        "Inspect V-valley under intake manifold for rodent damage",
+        "Verify knock sensor mounting and resistance per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0325"
+    },
+    "P0330": {
+      "meaning": "Knock Sensor 2 Circuit Malfunction (Bank 2)",
+      "likely_causes": [
+        "Rodent-chewed knock sensor sub-harness in engine V-valley",
+        "Failed Bank 2 knock sensor",
+        "Open or shorted knock sensor wiring"
+      ],
+      "checks": [
+        "Check Bank 2 knock sensor wiring continuity from ECM",
+        "Inspect V-valley harness under intake manifold",
+        "Verify sensor resistance per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0330"
+    },
+    "P0335": {
+      "meaning": "Crankshaft Position Sensor 'A' Circuit Malfunction",
+      "likely_causes": [
+        "Faulty crankshaft position (CKP) sensor",
+        "Damaged CKP wiring or loose connector",
+        "Damaged reluctor wheel teeth"
+      ],
+      "checks": [
+        "Check for RPM signal while cranking",
+        "Inspect CKP connector and harness routing",
+        "Measure CKP sensor resistance per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0335"
+    },
+    "P0340": {
+      "meaning": "Camshaft Position Sensor 'A' Circuit Malfunction (Bank 1)",
+      "likely_causes": [
+        "Faulty Bank 1 camshaft position (CMP) sensor",
+        "Open or shorted CMP harness",
+        "Timing chain jump (rare)"
+      ],
+      "checks": [
+        "Inspect CMP connector and wiring on Bank 1",
+        "Test CMP sensor power/ground/signal",
+        "Check for companion P0016/P0335 codes"
+      ],
+      "source": "https://www.obd-codes.com/p0340"
+    },
+    "P0420": {
+      "meaning": "Catalyst System Efficiency Below Threshold (Bank 1)",
+      "likely_causes": [
+        "Degraded Bank 1 catalytic converter",
+        "Exhaust leak between upstream and downstream sensors",
+        "Lazy or faulty downstream B1S2 O2 sensor",
+        "Upstream misfire or fuel-trim fault damaging catalyst"
+      ],
+      "checks": [
+        "Fix any misfire or fuel-trim codes first",
+        "Inspect Bank 1 exhaust flanges/gaskets for leaks",
+        "Graph B1S2 voltage at steady cruise (steady ~0.6–0.7 V = good cat; rapid switching like upstream = degraded cat)"
+      ],
+      "source": "https://www.obd-codes.com/p0420"
+    },
+    "P0430": {
+      "meaning": "Catalyst System Efficiency Below Threshold (Bank 2)",
+      "likely_causes": [
+        "Degraded Bank 2 catalytic converter",
+        "Exhaust leak between Bank 2 sensors",
+        "Faulty downstream B2S2 O2 sensor",
+        "Upstream misfire or rich/lean running"
+      ],
+      "checks": [
+        "Resolve any Bank 2 misfire or fuel-trim codes first",
+        "Check Bank 2 exhaust manifold and mid-pipe gaskets for leaks",
+        "Graph B2S2 voltage at warm steady cruise"
+      ],
+      "source": "https://www.obd-codes.com/p0430"
+    },
+    "P0441": {
+      "meaning": "Evaporative Emission Control System Incorrect Purge Flow",
+      "likely_causes": [
+        "Faulty EVAP VSV (purge solenoid)",
+        "Blocked or cracked EVAP purge hose",
+        "Loose or faulty fuel cap"
+      ],
+      "checks": [
+        "Check fuel cap seal and tightness",
+        "Test EVAP purge VSV for proper opening/closing",
+        "Inspect purge hoses between canister and intake"
+      ],
+      "source": "https://www.obd-codes.com/p0441"
+    },
+    "P0442": {
+      "meaning": "Evaporative Emission Control System Leak Detected (Small Leak)",
+      "likely_causes": [
+        "Loose, cracked, or worn fuel cap seal",
+        "Cracked EVAP vapor hose or charcoal canister",
+        "Leaking purge or vent valve"
+      ],
+      "checks": [
+        "Inspect and tighten or replace OEM fuel cap",
+        "Check EVAP hoses near charcoal canister and fuel tank",
+        "Smoke-test EVAP system if cap is good"
+      ],
+      "source": "https://www.obd-codes.com/p0442"
+    },
+    "P0446": {
+      "meaning": "Evaporative Emission Control System Vent Control Circuit Malfunction",
+      "likely_causes": [
+        "Stuck or failed canister vent valve / pump module",
+        "Blocked charcoal canister vent filter (common on dusty/off-road use)",
+        "Damaged wiring at canister"
+      ],
+      "checks": [
+        "Inspect canister vent filter and hoses for mud/dust blockage",
+        "Check electrical connector and wiring at charcoal canister",
+        "Command vent valve / test canister pump module per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0446"
+    },
+    "P0455": {
+      "meaning": "Evaporative Emission Control System Leak Detected (Gross Leak)",
+      "likely_causes": [
+        "Missing or loose fuel cap",
+        "Disconnected or split EVAP hose",
+        "Stuck-open purge or vent valve",
+        "Cracked charcoal canister or filler neck"
+      ],
+      "checks": [
+        "Verify fuel cap clicks tight and rubber seal is intact",
+        "Visually inspect all EVAP lines under hood and at rear canister",
+        "Smoke-test EVAP system to pinpoint gross leak"
+      ],
+      "source": "https://www.obd-codes.com/p0455"
+    },
+    "P0456": {
+      "meaning": "Evaporative Emission Control System Leak Detected (Very Small Leak)",
+      "likely_causes": [
+        "Aging fuel cap gasket (most common)",
+        "Pin-hole leak in EVAP hose or canister seal",
+        "Seeping purge/vent valve"
+      ],
+      "checks": [
+        "Inspect fuel cap gasket for cracks/hardening; replace with OEM cap if worn",
+        "Clear code and monitor after 2–3 drive cycles",
+        "Perform low-pressure EVAP smoke test if code returns"
+      ],
+      "source": "https://www.obd-codes.com/p0456"
+    },
+    "P0500": {
+      "meaning": "Vehicle Speed Sensor (VSS) Malfunction",
+      "likely_causes": [
+        "Faulty wheel speed sensor or ABS/skid control ECU speed output",
+        "Damaged wiring to transmission output speed sensor or cluster",
+        "Aftermarket wiring tap issues"
+      ],
+      "checks": [
+        "Check live vehicle speed and wheel speed sensors",
+        "Check for companion ABS/VSC C-codes",
+        "Inspect speed sensor connectors and harness"
+      ],
+      "source": "https://www.obd-codes.com/p0500"
+    },
+    "P0505": {
+      "meaning": "Idle Control System Malfunction",
+      "likely_causes": [
+        "Carbon buildup on electronic throttle body",
+        "Vacuum leak raising idle RPM",
+        "Throttle body actuator/TPS issue"
+      ],
+      "checks": [
+        "Clean throttle body and reset idle learn",
+        "Check for intake/vacuum leaks",
+        "Verify live throttle position and idle RPM"
+      ],
+      "source": "https://www.obd-codes.com/p0505"
+    },
+    "P0705": {
+      "meaning": "Transmission Range Sensor Circuit Malfunction (PRNDL Input)",
+      "likely_causes": [
+        "Corroded or misaligned neutral safety / park-neutral position (PNP) switch on transmission",
+        "Water intrusion from off-road stream crossings",
+        "Misadjusted shift cable or damaged harness"
+      ],
+      "checks": [
+        "Check live shift switch range status (P/R/N/D) as shifter moves",
+        "Inspect PNP switch connector on side of A750F for corrosion/water",
+        "Verify shift cable adjustment"
+      ],
+      "source": "https://www.obd-codes.com/p0705"
+    },
+    "P0712": {
+      "meaning": "Transmission Fluid Temperature Sensor Circuit Low Input",
+      "likely_causes": [
+        "Short to ground in ATF temp sensor circuit",
+        "Faulty internal ATF temperature sensor",
+        "Damaged transmission harness"
+      ],
+      "checks": [
+        "Read live ATF pan and torque converter temperatures (shorted reads very high)",
+        "Inspect transmission harness connector for ATF wicking or damage",
+        "Test ATF temp sensor resistance per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0712"
+    },
+    "P0713": {
+      "meaning": "Transmission Fluid Temperature Sensor Circuit High Input",
+      "likely_causes": [
+        "Open circuit in ATF temp sensor or internal harness",
+        "Loose transmission connector",
+        "Faulty ATF temperature sensor"
+      ],
+      "checks": [
+        "Read live ATF temperatures (open reads -40 C / -40 F)",
+        "Inspect external transmission connector and wiring",
+        "Test internal harness and sensor resistance per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0713"
+    },
+    "P0741": {
+      "meaning": "Torque Converter Clutch (TCC) Circuit Performance or Stuck Off",
+      "likely_causes": [
+        "Low or degraded ATF WS fluid",
+        "Faulty SLU lock-up solenoid",
+        "Sticking lock-up valve in valve body",
+        "Worn torque converter clutch"
+      ],
+      "checks": [
+        "Check ATF WS level (at proper check temperature) and fluid condition",
+        "Monitor live torque converter lock-up status and RPM slip at highway cruise",
+        "Test SLU solenoid resistance and operation per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0741"
+    },
+    "P0751": {
+      "meaning": "Shift Solenoid 'A' Performance or Stuck Off",
+      "likely_causes": [
+        "Degraded/contaminated ATF WS fluid",
+        "Sticking Shift Solenoid S1 or valve body spool",
+        "Wiring or connector fault"
+      ],
+      "checks": [
+        "Check ATF WS level and condition (burnt smell or debris)",
+        "Inspect transmission wiring harness",
+        "Test S1 solenoid electrical resistance and hydraulic operation per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0751"
+    },
+    "P0776": {
+      "meaning": "Pressure Control Solenoid 'B' Performance or Stuck Off",
+      "likely_causes": [
+        "Low or degraded ATF WS fluid",
+        "Sticking SLT/SL2 pressure control solenoid",
+        "Valve body wear or debris"
+      ],
+      "checks": [
+        "Check ATF WS fluid level and condition",
+        "Monitor live gear command vs actual shifting",
+        "Test pressure control solenoid per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p0776"
+    },
+    "P2714": {
+      "meaning": "Pressure Control Solenoid 'D' Performance or Stuck Off",
+      "likely_causes": [
+        "Degraded ATF WS or low fluid level",
+        "Sticking SLT/SL4 solenoid in A750F valve body",
+        "Internal valve body wear or clutch slippage"
+      ],
+      "checks": [
+        "Check ATF WS level at specified temperature and inspect for dark/burnt fluid",
+        "Inspect transmission harness connector",
+        "Test solenoid D (SLT/SL4) resistance and line pressure per FSM"
+      ],
+      "source": "https://www.obd-codes.com/p2714"
+    }
+  }
+}
