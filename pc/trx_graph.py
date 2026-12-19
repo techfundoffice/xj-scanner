@@ -153,7 +153,7 @@ class TrxGraph:
 
         for i, (title, traces, y_min, y_max, zero) in enumerate(_PANELS):
             py_top = _PAD_TOP + i * panel_h
-            py_bot = py_top + panel_h - 2   # 2-px gap between panels
+            py_bot = py_top + panel_h - 5   # 5-px gap between panels
             px_left = _PAD_LEFT
             px_right = w - _PAD_RIGHT
 
@@ -171,8 +171,16 @@ class TrxGraph:
                 lc = "#555555" if yv != 0 else "#888888"
                 c.create_line(px_left, yp, px_right, yp,
                               fill=lc, dash=dash)
+                # Anchor: top tick hangs below the edge, bottom tick sits
+                # above the edge; middle ticks centre on the grid line.
+                if gi == n_grid:
+                    anchor = "ne"   # top of panel (y_max): label hangs down into the panel
+                elif gi == 0:
+                    anchor = "se"   # bottom of panel (y_min): label sits up inside the panel
+                else:
+                    anchor = "e"
                 c.create_text(px_left - 2, yp, text=f"{yv:.0f}",
-                              font=self._f_small, fill="#888888", anchor="e")
+                              font=self._f_small, fill="#888888", anchor=anchor)
 
             # Zero line highlight
             if zero and y_min < 0 < y_max:

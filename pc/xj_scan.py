@@ -506,7 +506,31 @@ def run_gui(initial_vehicle="xj"):
                     command=lambda: worker.commands.put(("show_raw", show_raw_var.get()))).pack(side="left", padx=8)
 
     # console
-    console = tk.Text(root, height=10, font=("Consolas", 10))
+    # Pick the first monospace family that is actually installed; if none
+    # of the known names are present, fall back to whatever TkFixedFont
+    # uses so we never hand Tk a name it has to silently substitute.
+    def _pick_mono_font(size=10):
+        import tkinter.font as _tkfont
+        installed = {f.lower() for f in _tkfont.families()}
+        candidates = [
+            "Consolas",        # Windows
+            "Menlo",           # macOS
+            "Monaco",          # macOS (older)
+            "DejaVu Sans Mono",
+            "Liberation Mono",
+            "Noto Sans Mono",
+            "Nimbus Mono PS",
+            "Ubuntu Mono",
+            "Courier New",
+            "Courier",
+        ]
+        for name in candidates:
+            if name.lower() in installed:
+                return (name, size)
+        # Absolute fallback: use what TkFixedFont actually resolves to
+        return (_tkfont.nametofont("TkFixedFont").actual("family"), size)
+
+    console = tk.Text(root, height=10, font=_pick_mono_font(10))
     console.pack(fill="x", padx=6, pady=(0, 6))
 
     def say(text):
