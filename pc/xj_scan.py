@@ -37,6 +37,10 @@ from pro_obd import (
     run_health_check,
 )
 from pro_report import export_health_report
+from reference_data import (
+    NO_REFERENCE_MSG, format_dtc_detail, format_reference_text, list_sections,
+    load_vehicle_reference, lookup_dtc,
+)
 
 # The vehicle used when --vehicle is not given (CLI and window).
 DEFAULT_VEHICLE = "fj"
@@ -244,7 +248,20 @@ class Worker(threading.Thread):
         elif self.link is None:
             self.info("Connect first.")
         elif cmd == "codes":
-            if self.vehicle in ("trx", "fj"):
+            if self.vehicle == "fj":
+                read_codes = []
+                for line in self.link.code_lines():
+                    self.info(line)
+                    parts = line.strip().split()
+                    if parts and len(parts[0]) == 5 and parts[0][0] in "PBCU" and parts[0][1:].isalnum():
+                        code = parts[0].upper()
+                        if code not in read_codes:
+                            read_codes.append(code)
+                        detail = format_dtc_detail(code, "fj", indent="    ")
+                        if detail:
+                            self.info(detail)
+                self.events.put(("dtc_read", read_codes))
+            elif self.vehicle == "trx":
                 for line in self.link.code_lines():
                     self.info(line)
             else:
@@ -318,7 +335,7 @@ class Worker(threading.Thread):
         self.events.put(("values", (values, rate, errors)))
 
 
-def run_gui(initial_vehicle=DEFAULT_VEHICLE):
+def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
     from pro_ui import ProTabsController, pick_mono_font
@@ -403,13 +420,18 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE):
     connect_btn = ttk.Button(top, text="Connect")
     connect_btn.pack(side="left", padx=8)
 
-    # middle: parameter picks on the left, live values on the right.
-    # The list is taller than the default window, so it scrolls. Otherwise it
-    # pushes the console (fault codes, connection messages) out of sight.
+    # main notebook: Live Data + pro tabs + Mechanic Reference tab (follows selected vehicle)
     nb = ttk.Notebook(root)
     nb.pack(fill="both", expand=True, padx=6, pady=(4, 4))
+
+    # Live Data tab: parameter picks on the left, live values on the right.
+    # The list is taller than the default window, so it scrolls. Otherwise it
+    # pushes the console (fault codes, connection messages) out of sight.
     mid = ttk.Frame(nb, padding=6)
     nb.add(mid, text="Live Data")
+
+    # Reference tab: per-vehicle mechanic reference (2012 FJ Cruiser only; others show empty notice)
+    ref_tab = ttk.Frame(nb, padding=6)
     picks_wrap = ttk.Frame(mid)
     picks_wrap.pack(side="left", fill="y")
     preset_row = ttk.Frame(picks_wrap)
@@ -555,6 +577,187 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE):
 
     # console (pick an installed monospace font so Linux never falls back to wide-spaced font)
     console = tk.Text(root, height=8, font=pick_mono_font())
+
+    # --- Reference tab UI -----------------------------------------------------
+    import webbrowser
+
+    ref_header = ttk.Frame(ref_tab)
+    ref_header.pack(fill="x", pady=(0, 4))
+    ref_title_var = tk.StringVar(value="")
+    ttk.Label(ref_header, textvariable=ref_title_var, font=("Segoe UI", 11, "bold")).pack(side="left")
+    ref_filter_var = tk.StringVar(value="")
+    ref_filter_frame = ttk.Frame(ref_header)
+    ref_filter_frame.pack(side="right")
+    ttk.Label(ref_filter_frame, text="Filter:").pack(side="left", padx=(0, 4))
+    ref_filter_entry = ttk.Entry(ref_filter_frame, textvariable=ref_filter_var, width=22)
+    ref_filter_entry.pack(side="left")
+
+    ref_empty_label = ttk.Label(ref_tab, text=NO_REFERENCE_MSG, font=("Segoe UI", 12))
+
+    ref_body = ttk.Frame(ref_tab)
+    ref_left = ttk.Frame(ref_body, width=250)
+    ref_left.pack(side="left", fill="y", padx=(0, 8))
+    ref_sections_list = tk.Listbox(ref_left, width=36, exportselection=False, font=("TkDefaultFont", 10))
+    ref_sections_list.pack(fill="both", expand=True)
+
+    ref_right = ttk.Frame(ref_body)
+    ref_right.pack(side="left", fill="both", expand=True)
+    ref_scroll = ttk.Scrollbar(ref_right, orient="vertical")
+    ref_text = tk.Text(ref_right, wrap="word", font=("TkDefaultFont", 10), yscrollcommand=ref_scroll.set,
+                       state="disabled", padx=8, pady=6)
+    ref_scroll.config(command=ref_text.yview)
+    ref_scroll.pack(side="right", fill="y")
+    ref_text.pack(side="left", fill="both", expand=True)
+
+    ref_text.tag_configure("heading", font=("TkDefaultFont", 11, "bold"))
+    ref_text.tag_configure("label", font=("TkDefaultFont", 10, "bold"))
+    ref_text.tag_configure("muted", foreground="#555555")
+    ref_text.tag_configure("link", foreground="#0055aa", underline=True)
+    ref_text.tag_bind("link", "<Enter>", lambda _e: ref_text.config(cursor="hand2"))
+    ref_text.tag_bind("link", "<Leave>", lambda _e: ref_text.config(cursor=""))
+
+    ref_section_keys = []
+    last_read_dtcs = []
+
+    def _insert_link(url):
+        tag_name = f"url_{len(ref_text.tag_names())}"
+        ref_text.tag_configure(tag_name, foreground="#0055aa", underline=True)
+        ref_text.tag_bind(tag_name, "<Button-1>", lambda _e, u=url: webbrowser.open(u))
+        ref_text.tag_bind(tag_name, "<Enter>", lambda _e: ref_text.config(cursor="hand2"))
+        ref_text.tag_bind(tag_name, "<Leave>", lambda _e: ref_text.config(cursor=""))
+        ref_text.insert("end", url, (tag_name,))
+
+    def render_reference_section(*_args):
+        vid = current_vehicle()
+        ref = load_vehicle_reference(vid)
+        ref_text.config(state="normal")
+        ref_text.delete("1.0", "end")
+        if not ref or not ref_section_keys:
+            ref_text.config(state="disabled")
+            return
+        sel = ref_sections_list.curselection()
+        idx = sel[0] if sel else 0
+        if idx >= len(ref_section_keys):
+            idx = 0
+        key = ref_section_keys[idx]
+        needle = ref_filter_var.get().strip().lower()
+
+        if key == "__last_dtcs__":
+            ref_text.insert("end", "Last Read DTCs — Reference Lookup\n\n", "heading")
+            if not last_read_dtcs:
+                ref_text.insert("end", "No DTCs read yet in this session.\n", "muted")
+            for code in last_read_dtcs:
+                entry = lookup_dtc(code, vid)
+                ref_text.insert("end", f"{code} — ", "label")
+                if entry:
+                    ref_text.insert("end", f"{entry.get('meaning', '')}\n")
+                    if entry.get("likely_causes"):
+                        ref_text.insert("end", "  Likely causes:\n", "label")
+                        for c in entry["likely_causes"]:
+                            ref_text.insert("end", f"    • {c}\n")
+                    if entry.get("checks"):
+                        ref_text.insert("end", "  Checks:\n", "label")
+                        for ch in entry["checks"]:
+                            ref_text.insert("end", f"    • {ch}\n")
+                    if entry.get("source"):
+                        ref_text.insert("end", "  Source: ", "muted")
+                        _insert_link(entry["source"])
+                        ref_text.insert("end", "\n")
+                else:
+                    ref_text.insert("end", "No reference entry found.\n", "muted")
+                ref_text.insert("end", "\n")
+        elif key == "service_portals":
+            ref_text.insert("end", "Official Service Info Portals\n\n", "heading")
+            for p in ref.get("service_portals", []):
+                if needle and needle not in p["label"].lower() and needle not in p["url"].lower():
+                    continue
+                ref_text.insert("end", f"• {p['label']}\n  ", "label")
+                _insert_link(p["url"])
+                ref_text.insert("end", "\n\n")
+            if ref.get("attributions"):
+                ref_text.insert("end", "Data Attributions\n\n", "heading")
+                for a in ref["attributions"]:
+                    blob = f"{a['name']} {a['license']} {a['usage']}".lower()
+                    if needle and needle not in blob:
+                        continue
+                    ref_text.insert("end", f"• {a['name']} ({a['license']})\n", "label")
+                    ref_text.insert("end", f"  {a['usage']}\n  Source: ")
+                    _insert_link(a["source"])
+                    ref_text.insert("end", "\n\n")
+        else:
+            sec = ref.get("sections", {}).get(key, {})
+            ref_text.insert("end", f"{sec.get('title', key)}\n\n", "heading")
+            shown = 0
+            for item in sec.get("items", []):
+                blob = " ".join(str(v) for v in item.values()).lower()
+                if needle and needle not in blob:
+                    continue
+                shown += 1
+                if "code" in item:
+                    ref_text.insert("end", f"[{item['code']}] {item.get('meaning', '')}\n", "label")
+                    if item.get("likely_causes"):
+                        ref_text.insert("end", "  Likely causes:\n", "muted")
+                        for c in item["likely_causes"]:
+                            ref_text.insert("end", f"    • {c}\n")
+                    if item.get("checks"):
+                        ref_text.insert("end", "  Checks:\n", "muted")
+                        for ch in item["checks"]:
+                            ref_text.insert("end", f"    • {ch}\n")
+                    ref_text.insert("end", "  Source: ", "muted")
+                    _insert_link(item["source"])
+                    ref_text.insert("end", "\n\n")
+                elif "campaign" in item:
+                    ref_text.insert("end", f"[{item['campaign']}] ({item.get('date', '')}) {item.get('component', '')}\n", "label")
+                    ref_text.insert("end", f"  Summary: {item.get('summary', '')}\n")
+                    if item.get("consequence"):
+                        ref_text.insert("end", f"  Consequence: {item['consequence']}\n")
+                    if item.get("remedy"):
+                        ref_text.insert("end", f"  Remedy: {item['remedy']}\n")
+                    ref_text.insert("end", "  Source: ", "muted")
+                    _insert_link(item["source"])
+                    ref_text.insert("end", "\n\n")
+                else:
+                    ref_text.insert("end", f"{item['label']}: ", "label")
+                    ref_text.insert("end", f"{item['value']}\n")
+                    if item.get("notes"):
+                        ref_text.insert("end", f"  Notes: {item['notes']}\n", "muted")
+                    ref_text.insert("end", "  Source: ", "muted")
+                    _insert_link(item["source"])
+                    ref_text.insert("end", "\n\n")
+            if shown == 0:
+                ref_text.insert("end", f"No entries match filter {needle!r}.\n", "muted")
+        ref_text.config(state="disabled")
+
+    ref_sections_list.bind("<<ListboxSelect>>", render_reference_section)
+    ref_filter_var.trace_add("write", render_reference_section)
+
+    def rebuild_reference():
+        vid = current_vehicle()
+        ref = load_vehicle_reference(vid)
+        ref_sections_list.delete(0, "end")
+        ref_section_keys.clear()
+        if not ref:
+            ref_title_var.set("")
+            ref_filter_frame.pack_forget()
+            ref_body.pack_forget()
+            ref_empty_label.pack(expand=True, pady=40)
+            return
+        ref_empty_label.pack_forget()
+        ref_title_var.set(ref["vehicle"])
+        if not ref_filter_frame.winfo_ismapped():
+            ref_filter_frame.pack(side="right")
+        if not ref_body.winfo_ismapped():
+            ref_body.pack(fill="both", expand=True)
+        if last_read_dtcs and vid == "fj":
+            ref_section_keys.append("__last_dtcs__")
+            ref_sections_list.insert("end", f"Last Read DTCs ({len(last_read_dtcs)})")
+        for k, title in list_sections(vid):
+            ref_section_keys.append(k)
+            ref_sections_list.insert("end", title)
+        if ref_section_keys:
+            ref_sections_list.selection_set(0)
+        render_reference_section()
+
     console.pack(fill="x", padx=6, pady=(0, 6))
 
     def say(text):
@@ -575,6 +778,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE):
     pro_tabs = ProTabsController(
         nb, root, worker, state, current_vehicle, say, get_live_stats=lambda: live_stats
     )
+    nb.add(ref_tab, text="Reference")  # last tab, after the pro tabs
 
     def selected_pids():
         return [p.pid for p in param_list() if pick_vars.get(p.pid) and pick_vars[p.pid].get()]
@@ -627,6 +831,8 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE):
         preset_var.set("Default")
         refresh_ports()
         rebuild_picks()
+        last_read_dtcs.clear()
+        rebuild_reference()
         if vid == "trx":
             say(SGW_SHORT)
 
@@ -820,6 +1026,11 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE):
                 pro_tabs.update_freeze_frame(data)
             elif kind == "mode06":
                 pro_tabs.update_mode06(data)
+            elif kind == "dtc_read":
+                last_read_dtcs.clear()
+                last_read_dtcs.extend(data)
+                if current_vehicle() == "fj":
+                    rebuild_reference()
         root.after(50, pump)
 
     def on_close():
@@ -829,6 +1040,8 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE):
     root.protocol("WM_DELETE_WINDOW", on_close)
     if current_vehicle() == "xj":
         say("1) Pick the Arduino's COM port (or DEMO), 2) Connect, 3) Start live data.")
+    if initial_tab == "reference":
+        nb.select(ref_tab)
     pump()
     root.mainloop()
 
@@ -875,7 +1088,13 @@ def main():
                     help="with --cli: run Auto Health Check and export HTML, JSON, and CSV reports to PATH")
     ap.add_argument("--playback", metavar="FILE",
                     help="play back a recorded .jsonl session log in the terminal and exit")
+    ap.add_argument("--reference", nargs="?", const="all", default=None, metavar="SECTION",
+                    help="print mechanic reference for the selected vehicle (optional section name, e.g. fluids, dtcs) and exit")
     args = ap.parse_args()
+
+    if args.reference is not None:
+        print(format_reference_text(args.vehicle, None if args.reference == "all" else args.reference))
+        return
 
     if args.playback:
         pl = SessionPlayer(args.playback)
