@@ -1,0 +1,750 @@
+"""Standard OBD-II for a 2012 Toyota FJ Cruiser (4.0L 1GR-FE V6, A750F 5-speed automatic).
+
+ISO 15765-4, 11-bit IDs, 500 kbit/s, through the OBD-II connector.
+
+Services used:
+  Mode 01  live data (with PID support-bitmap gating)
+  Mode 03  stored codes
+  Mode 04  clear codes  (allowed; the FJ has no Secure Gateway)
+  Mode 07  pending codes
+  Mode 0A  permanent codes
+  Mode 21  Toyota enhanced reads (ATF temps, gear, lock-up)
+
+Adapters:
+  ELM327 / STN USB (or Bluetooth bound to a serial port)
+  Arduino Nano + MCP2515, sketch arduino/trx_can
+
+DEMO / DEMO-CAN simulate a 1GR-FE on a repeating loop so the laptop side can
+be proven without an adapter or vehicle.
+
+Toyota enhanced PID definitions from OBDb Toyota-FJ-Cruiser
+(https://github.com/OBDb/Toyota-FJ-Cruiser), licensed CC BY-SA 4.0.
+See pc/fj_enhanced_pids.json for the full attribution.
+"""
+
+import json
+import os
+import time
+
+from trx_obd import (
+    CanTransport,
+    ElmTransport,
+    FakeCan as _TrxFakeCan,
+    FakeElm as _TrxFakeElm,
+    LinkError,
+    _FakeSerial,
+    _collect_prompt,
+    _emit_isotp,
+    _open_serial,
+    _pad8,
+    _pct_byte,
+    _pct255,
+    _temp_byte,
+    _temp_f,
+    _trim,
+    _trim_byte,
+    _u16,
+    _usb_candidates,
+    format_dtc,
+    hexs,
+    identify_port,
+    parse_dtcs,
+    describe_dtc,
+)
+
+# Physical request/response IDs (same as TRX — same OBD-II functional address).
+REQUEST_ID = 0x7E0
+RESPONSE_ID = 0x7E8
+
+# Mode 01 PID that is NOT a real PID but is used by TRX for computed boost.
+# The FJ is naturally aspirated — there is no boost parameter.
+# Keep this check here so tests can verify its absence.
+BOOST_PID = 0x100  # TRX only — not in FJ_PARAMS
+
+# Services the FJ allows. Mode 04 (clear codes) is included because there is no
+# Secure Gateway. All other write / manufacturer-enhanced services are refused.
+FJ_READ_SERVICES = {0x01, 0x02, 0x03, 0x04, 0x06, 0x07, 0x09, 0x0A, 0x21}
+# The only Mode 21 commands this profile sends (from OBDb, confirmed on model year 2012).
+FJ_ENHANCED_COMMANDS = {bytes([0x21, 0x82]), bytes([0x21, 0x85])}
+
+# Internal string keys for Toyota enhanced parameters so they can never collide
+# with the integer Mode 01 PID space.
+ENH_ATF_PAN = "FJ_ATF_PAN_T"
+ENH_ATF_TQC = "FJ_ATF_TQC_T"
+ENH_GEAR = "FJ_GEAR"
+ENH_LOCKUP = "FJ_TQC_LOCKUP"
+
+# Load the enhanced PID definitions from the companion JSON file.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(_HERE, "fj_enhanced_pids.json"), encoding="utf-8") as _f:
+    ENHANCED_PID_DEFS = json.load(_f)
+
+
+def _lambda_b(data):
+    """PID 0x24/0x28: equivalence ratio from the two MSBs (AB)."""
+    return round((2 / 65536) * _u16(data), 3)
+
+
+def _lambda_bytes(lam):
+    ab = int(round(lam * 32768))
+    return bytes([ab >> 8, ab & 0xFF, 0x40, 0x00])
+
+
+def _cat_temp_f(data):
+    """PIDs 0x3C–0x3F: ((A*256)+B)/10 - 40 degC, converted to degF."""
+    c = _u16(data) / 10 - 40
+    return round(c * 1.8 + 32)
+
+
+def _cat_temp_encode_f(deg_f):
+    """Inverse of _cat_temp_f for the simulator."""
+    c = (deg_f - 32) / 1.8
+    raw = int(round((c + 40) * 10))
+    raw = max(0, min(65535, raw))
+    return bytes([raw >> 8, raw & 0xFF])
+
+
+class ObdParam:
+    def __init__(self, pid, name, unit, decode, default_on):
+        self.pid = pid
+        self.name = name
+        self.unit = unit
+        self.decode = decode
+        self.default_on = default_on
+
+    @property
+    def label(self):
+        return f"{self.name} ({self.unit})" if self.unit else self.name
+
+
+FJ_PARAMS = [
+    ObdParam(0x0C, "Engine speed", "rpm",    lambda d: round(_u16(d) / 4),          True),
+    ObdParam(0x0D, "Vehicle speed", "mph",   lambda d: round(d[0] * 0.621371),       True),
+    ObdParam(0x05, "Coolant temp", "°F",     _temp_f,                                True),
+    ObdParam(0x0F, "Intake air temp", "°F",  _temp_f,                                True),
+    ObdParam(0x04, "Engine load", "%",       _pct255,                                True),
+    ObdParam(0x11, "Throttle position", "%", _pct255,                                True),
+    ObdParam(0x0B, "Manifold pressure", "kPa", lambda d: d[0],                       True),
+    ObdParam(0x33, "Barometric pressure", "kPa", lambda d: d[0],                     True),
+    ObdParam(0x0E, "Timing advance", "deg",  lambda d: round(d[0] / 2 - 64, 1),      True),
+    ObdParam(0x10, "Mass air flow", "g/s",   lambda d: round(_u16(d) / 100, 2),      True),
+    ObdParam(0x06, "Short-term fuel trim bank 1", "%", _trim,                        True),
+    ObdParam(0x07, "Long-term fuel trim bank 1", "%",  _trim,                        True),
+    ObdParam(0x08, "Short-term fuel trim bank 2", "%", _trim,                        True),
+    ObdParam(0x09, "Long-term fuel trim bank 2", "%",  _trim,                        True),
+    # Wide-range A/F sensors upstream (bank 1 = PID 0x24, bank 2 = PID 0x28)
+    ObdParam(0x24, "O2/A-F bank 1 sensor 1", "lambda", _lambda_b,                   True),
+    ObdParam(0x28, "O2/A-F bank 2 sensor 1", "lambda", _lambda_b,                   True),
+    # Downstream narrow-band sensors
+    ObdParam(0x15, "O2 bank 1 sensor 2", "V", lambda d: round(d[0] / 200, 3),       True),
+    ObdParam(0x19, "O2 bank 2 sensor 2", "V", lambda d: round(d[0] / 200, 3),       True),
+    # Catalyst temperatures (degF, formula: ((A*256)+B)/10 - 40 degC then to F)
+    ObdParam(0x3C, "Catalyst temp B1S1", "°F", _cat_temp_f,                          True),
+    ObdParam(0x3D, "Catalyst temp B2S1", "°F", _cat_temp_f,                          True),
+    ObdParam(0x3E, "Catalyst temp B1S2", "°F", _cat_temp_f,                          True),
+    ObdParam(0x3F, "Catalyst temp B2S2", "°F", _cat_temp_f,                          True),
+    ObdParam(0x2F, "Fuel level", "%",     _pct255,                                   True),
+    ObdParam(0x42, "Battery voltage", "V", lambda d: round(_u16(d) / 1000, 2),       True),
+    ObdParam(0x46, "Ambient air temp", "°F", _temp_f,                                False),
+    ObdParam(0x1F, "Engine run time", "s",  lambda d: _u16(d),                       False),
+    ObdParam(0x5C, "Engine oil temp", "°F", _temp_f,                                 False),
+]
+FJ_BY_PID = {p.pid: p for p in FJ_PARAMS}
+
+# Enhanced parameters keyed by string ID.
+FJ_ENHANCED_PARAMS = {
+    ENH_ATF_PAN: ObdParam(ENH_ATF_PAN, "ATF pan temp (Toyota enhanced)",       "°F", None, True),
+    ENH_ATF_TQC: ObdParam(ENH_ATF_TQC, "ATF torque converter temp (Toyota enhanced)", "°F", None, True),
+    ENH_GEAR:    ObdParam(ENH_GEAR,    "Gear (Toyota enhanced)",                "",   None, True),
+    ENH_LOCKUP:  ObdParam(ENH_LOCKUP,  "Lock-up (Toyota enhanced)",             "",   None, True),
+}
+
+# All Mode 01 PIDs the simulator knows (enhanced params are not in here).
+_MODE01_PIDS = {p.pid for p in FJ_PARAMS}
+
+
+def _support_payload(base):
+    """Four-byte SAE bitmap for PIDs base+1 .. base+0x20. Bit 0 means next page exists."""
+    bits = 0
+    for pid in _MODE01_PIDS:
+        if base < pid <= base + 0x20:
+            bits |= 1 << (0x20 - (pid - base))
+    if any(pid > base + 0x20 for pid in _MODE01_PIDS):
+        bits |= 1
+    return bits.to_bytes(4, "big")
+
+
+# --- Fault code helpers (reuse trx_obd's implementations) -------------------
+# parse_dtcs, format_dtc, describe_dtc are imported from trx_obd above.
+
+
+# --- Simulated FJ Cruiser ----------------------------------------------------
+
+class FjModel:
+    """1GR-FE on a repeating 30 s loop: idle, cruise, light acceleration.
+
+    MAP is always below baro (naturally aspirated). ATF temp, gear and lock-up
+    follow a plausible A750F pattern. Two simulated fault codes are stored.
+    """
+
+    def __init__(self):
+        self.t0 = time.monotonic()
+        self.services = []
+        self._stored_codes = [(0x04, 0x56), (0x01, 0x71)]  # P0456, P0171
+        self._pending_codes = [(0x01, 0x71)]                # P0171 pending
+        self._codes_cleared = False
+
+    def _clear_codes(self):
+        self._stored_codes = []
+        self._pending_codes = []
+        self._codes_cleared = True
+
+    def scene(self):
+        phase = (time.monotonic() - self.t0) % 30
+        baro = 100  # kPa
+        if phase < 10:
+            # idle
+            rich = int(phase * 4) % 2 == 0
+            return {
+                "phase": "idle",
+                "rpm": 700, "mph": 0, "coolant_f": 190, "iat_f": 95,
+                "load": 15, "throttle": 4, "map": 33, "baro": baro,
+                "timing": 10, "maf": 4.2,
+                "stft1": -1.0 if rich else 1.2, "ltft1": 2.4,
+                "stft2": 0.8 if rich else -0.9, "ltft2": 1.8,
+                "lambda1": 0.98 if rich else 1.03,
+                "lambda2": 0.99 if rich else 1.02,
+                "o2v1": 0.80 if rich else 0.12,
+                "o2v2": 0.76 if rich else 0.14,
+                "cat11_f": 920, "cat21_f": 940, "cat12_f": 870, "cat22_f": 890,
+                "fuel": 68, "volts": 14.1, "oil_f": 185, "ambient_f": 72,
+                "run_time": int(phase) + 60,
+                "atf_f": 155, "gear": 1, "lockup": False,
+            }
+        if phase < 22:
+            # cruise
+            u = (phase - 10) / 12
+            return {
+                "phase": "cruise",
+                "rpm": 1800 + 600 * u, "mph": 45 + 25 * u,
+                "coolant_f": 192, "iat_f": 90,
+                "load": 30 + 15 * u, "throttle": 18 + 10 * u,
+                "map": 60 + 20 * u, "baro": baro,
+                "timing": 22 - 2 * u, "maf": 18 + 25 * u,
+                "stft1": 0.8, "ltft1": 2.4, "stft2": -0.4, "ltft2": 1.8,
+                "lambda1": 1.00, "lambda2": 1.01,
+                "o2v1": 0.45, "o2v2": 0.42,
+                "cat11_f": 1050 + 80 * u, "cat21_f": 1070 + 80 * u,
+                "cat12_f": 980 + 60 * u, "cat22_f": 1000 + 60 * u,
+                "fuel": 68, "volts": 14.2, "oil_f": 195, "ambient_f": 72,
+                "run_time": int(phase) + 60,
+                "atf_f": 165 + 15 * u,
+                "gear": 3 if u < 0.33 else (4 if u < 0.66 else 5),
+                "lockup": u > 0.5,
+            }
+        # light acceleration
+        u = (phase - 22) / 8
+        return {
+            "phase": "accel",
+            "rpm": 2500 + 1500 * u, "mph": 20 + 25 * u,
+            "coolant_f": 193, "iat_f": 92,
+            "load": 50 + 30 * u, "throttle": 40 + 30 * u,
+            "map": 85 + 10 * u, "baro": baro,
+            "timing": 20 - 5 * u, "maf": 35 + 25 * u,
+            "stft1": -2.4, "ltft1": 2.4, "stft2": -1.8, "ltft2": 1.8,
+            "lambda1": 0.88 + 0.02 * u, "lambda2": 0.89 + 0.02 * u,
+            "o2v1": 0.78, "o2v2": 0.74,
+            "cat11_f": 1200 + 100 * u, "cat21_f": 1220 + 100 * u,
+            "cat12_f": 1150 + 80 * u, "cat22_f": 1170 + 80 * u,
+            "fuel": 67, "volts": 14.3, "oil_f": 196, "ambient_f": 72,
+            "run_time": int(phase) + 60,
+            "atf_f": 180 + 10 * u,
+            "gear": 2 if u < 0.3 else 3,
+            "lockup": False,
+        }
+
+    def request(self, payload):
+        """OBD payload in, response payload out, or None when the ECU would stay silent."""
+        if payload and payload[0] == 0x21 and bytes(payload) not in FJ_ENHANCED_COMMANDS:
+            raise LinkError(
+                "Only the Toyota enhanced reads 21 82 (ATF temps) and 21 85 (gear, lock-up) "
+                "are allowed for the FJ profile."
+            )
+        if not payload or payload[0] not in FJ_READ_SERVICES:
+            return None
+        self.services.append(payload[0])
+        mode = payload[0]
+        if mode == 0x01:
+            return self._mode01(payload)
+        if mode == 0x03:
+            return self._dtc_response(0x43, self._stored_codes)
+        if mode == 0x04:
+            self._clear_codes()
+            return bytes([0x44])
+        if mode == 0x07:
+            return self._dtc_response(0x47, self._pending_codes)
+        if mode == 0x0A:
+            return bytes([0x4A])
+        if mode == 0x09 and len(payload) > 1 and payload[1] == 0x02:
+            vin = b"DEMOFJ1SIMULATED1"
+            return bytes([0x49, 0x02, 0x01]) + vin
+        if mode == 0x21:
+            return self._mode21(payload)
+        return None
+
+    def _dtc_response(self, echo_byte, code_list):
+        out = bytearray([echo_byte])
+        for a, b in code_list:
+            out += bytes([a, b])
+        return bytes(out)
+
+    def _mode01(self, payload):
+        if len(payload) < 2:
+            return None
+        pid = payload[1]
+        if pid in (0x00, 0x20, 0x40, 0x60):
+            return bytes([0x41, pid]) + _support_payload(pid)
+        s = self.scene()
+        data = self._encode(pid, s)
+        if data is None:
+            return None
+        return bytes([0x41, pid]) + data
+
+    def _mode21(self, payload):
+        if len(payload) < 2:
+            return None
+        cmd = payload[1]
+        s = self.scene()
+        if cmd == 0x82:
+            # ATF pan temp and torque converter temp
+            atf_c = (s["atf_f"] - 32) / 1.8
+            raw = int(round((atf_c + 40) * 256))
+            raw = max(0, min(65535, raw))
+            pan_bytes = bytes([raw >> 8, raw & 0xFF])
+            # Torque converter is typically a few degrees warmer when locked
+            tqc_c = atf_c + (1.5 if s["lockup"] else 0.5)
+            raw2 = int(round((tqc_c + 40) * 256))
+            raw2 = max(0, min(65535, raw2))
+            tqc_bytes = bytes([raw2 >> 8, raw2 & 0xFF])
+            return bytes([0x61, 0x82]) + pan_bytes + tqc_bytes
+        if cmd == 0x85:
+            gear = max(1, min(5, int(s["gear"])))
+            lockup_byte = 0x80 if s["lockup"] else 0x00
+            return bytes([0x61, 0x85, gear, lockup_byte])
+        return None
+
+    def _encode(self, pid, s):
+        map_kpa = max(0, min(255, int(round(s["map"]))))
+        table = {
+            0x04: bytes([_pct_byte(s["load"])]),
+            0x05: bytes([_temp_byte(s["coolant_f"])]),
+            0x06: bytes([_trim_byte(s["stft1"])]),
+            0x07: bytes([_trim_byte(s["ltft1"])]),
+            0x08: bytes([_trim_byte(s["stft2"])]),
+            0x09: bytes([_trim_byte(s["ltft2"])]),
+            0x0B: bytes([map_kpa]),
+            0x0C: bytes([int(s["rpm"] * 4) >> 8, int(s["rpm"] * 4) & 0xFF]),
+            0x0D: bytes([int(round(s["mph"] / 0.621371))]),
+            0x0E: bytes([int(round((s["timing"] + 64) * 2))]),
+            0x0F: bytes([_temp_byte(s["iat_f"])]),
+            0x10: bytes([int(s["maf"] * 100) >> 8, int(s["maf"] * 100) & 0xFF]),
+            0x11: bytes([_pct_byte(s["throttle"])]),
+            0x15: bytes([int(round(s["o2v1"] * 200)), _trim_byte(s["stft1"])]),
+            0x19: bytes([int(round(s["o2v2"] * 200)), _trim_byte(s["stft2"])]),
+            0x1F: bytes([int(s["run_time"]) >> 8, int(s["run_time"]) & 0xFF]),
+            0x24: _lambda_bytes(s["lambda1"]),
+            0x28: _lambda_bytes(s["lambda2"]),
+            0x2F: bytes([_pct_byte(s["fuel"])]),
+            0x33: bytes([int(s["baro"])]),
+            0x3C: _cat_temp_encode_f(s["cat11_f"]),
+            0x3D: _cat_temp_encode_f(s["cat21_f"]),
+            0x3E: _cat_temp_encode_f(s["cat12_f"]),
+            0x3F: _cat_temp_encode_f(s["cat22_f"]),
+            0x42: bytes([int(s["volts"] * 1000) >> 8, int(s["volts"] * 1000) & 0xFF]),
+            0x46: bytes([_temp_byte(s["ambient_f"])]),
+            0x5C: bytes([_temp_byte(s["oil_f"])]),
+        }
+        return table.get(pid)
+
+
+# --- Fake serial devices (ELM327 and CAN bridge fronting FjModel) ------------
+
+class FakeFjElm(_FakeSerial):
+    """ELM327-shaped interface on FjModel, same protocol as TRX FakeElm."""
+
+    def __init__(self):
+        super().__init__()
+        self.model = FjModel()
+        self._header = None  # tracks the last ATSH command
+
+    def _on_line(self, line):
+        cmd = line.upper().replace(" ", "")
+        if not cmd:
+            return
+        if cmd.startswith("AT"):
+            at = cmd[2:]
+            if cmd == "ATZ":
+                self.rx += b"ELM327 v1.5\r>"
+            elif at in ("E0", "L0", "S0", "H0", "SP6", "AL", "D"):
+                self.rx += b"OK\r>"
+            elif at.startswith("SH"):
+                # Set header for enhanced requests
+                self._header = at[2:]
+                self.rx += b"OK\r>"
+            else:
+                self.rx += b"?\r>"
+            return
+        try:
+            payload = bytes.fromhex(cmd)
+        except ValueError:
+            self.rx += b"?\r>"
+            return
+        resp = self.model.request(payload)
+        if resp is None:
+            self.rx += b"NO DATA\r>"
+            return
+        self.rx += (hexs(resp) + "\r>").encode("ascii")
+
+
+class FakeFjCan(_FakeSerial):
+    """Nano bridge protocol fronting FjModel, same framing as TRX FakeCan."""
+
+    def __init__(self):
+        super().__init__()
+        self.model = FjModel()
+        self.rx += b"TRXCAN 1.0 OK 8MHz\n"
+
+    def _on_line(self, line):
+        if line.upper().startswith("CLOCK"):
+            mhz = line.split()[-1]
+            self.rx += f"OK {mhz}MHz\n".encode("ascii")
+            return
+        parts = line.split()
+        if len(parts) != 3 or parts[0].upper() != "C":
+            return
+        try:
+            data = bytes.fromhex(parts[2])
+        except ValueError:
+            self.rx += b"ERR bad frame\n"
+            return
+        if not data or (data[0] & 0xF0) != 0x00:
+            return
+        n = data[0] & 0x0F
+        resp = self.model.request(data[1:1 + n])
+        if resp is None:
+            return
+        for frame in _emit_isotp(resp):
+            self.rx += f"R {RESPONSE_ID:03X} {frame.hex()}\n".encode("ascii")
+
+
+# --- FjLink: wraps a transport with FJ-specific behavior --------------------
+
+class FjLink:
+    """High-level FJ OBD link. Reuses ElmTransport / CanTransport from trx_obd."""
+
+    def __init__(self, transport, demo=False):
+        self.transport = transport
+        self.demo = demo
+        self.on_raw = None
+        # Bitmap of supported Mode 01 PIDs, populated at connect time.
+        self._supported_pids = set()
+        self._supported_known = False
+
+    def close(self):
+        self.transport.close()
+
+    def prepare(self, on_info, can_clock=8):
+        self.transport.on_raw = lambda text: self.on_raw(text) if self.on_raw else None
+        self.transport.prepare(on_info, can_clock)
+        on_info("2012 Toyota FJ Cruiser (1GR-FE V6, A750F), standard OBD-II + Toyota enhanced.")
+        if self.demo:
+            on_info("DEMO: simulated 1GR-FE. Not connected to an FJ Cruiser.")
+        self._probe_support(on_info)
+
+    def _probe_support(self, on_info):
+        """Read Mode 01 support bitmaps (00, 20, 40) and populate _supported_pids."""
+        self._supported_pids = set()
+        self._supported_known = False
+        for base in (0x00, 0x20, 0x40):
+            try:
+                raw = self.transport.request(bytes([0x01, base]), timeout=1.5)
+            except LinkError:
+                break
+            if len(raw) < 6 or raw[0] != 0x41 or raw[1] != base:
+                break
+            bits = int.from_bytes(raw[2:6], "big")
+            for i in range(32):
+                pid = base + (32 - i)
+                if bits & (1 << i):
+                    self._supported_pids.add(pid)
+            # Bit 0 of the bitmap (LSB of the 4-byte value, i.e. bit position 0 in the loop)
+            # indicates another page exists. The loop already added it via the PID calculation,
+            # but we don't want to treat the support-bitmap PID itself as a data PID.
+            # Remove the next base PID from the working set; it's a capability flag, not data.
+            self._supported_pids.discard(base + 0x20)
+            if not (bits & 0x01):
+                break
+        # Remove the base support PIDs themselves (0x00, 0x20, 0x40) from the data set.
+        for b in (0x00, 0x20, 0x40):
+            self._supported_pids.discard(b)
+        self._supported_known = bool(self._supported_pids)
+        if self._supported_known:
+            on_info(f"Mode 01 support: {len(self._supported_pids)} PIDs confirmed.")
+        else:
+            on_info("Mode 01 support bitmap not read; polling every FJ parameter.")
+
+    def supported_pids(self):
+        """Mode 01 PIDs the ECU reported, or None when the bitmap could not be read."""
+        return set(self._supported_pids) if self._supported_known else None
+
+    def is_pid_supported(self, pid):
+        if not self._supported_known:
+            return True  # bitmap unknown: try the PID rather than hide it
+        return pid in self._supported_pids
+
+    def request(self, payload):
+        """Send a raw OBD payload. Only the allowed services go through."""
+        if not payload or payload[0] not in FJ_READ_SERVICES:
+            raise LinkError(
+                f"Service 0x{payload[0]:02X} is not permitted for the FJ profile. "
+                "Allowed: 01 02 03 04 06 07 09 0A 21 (Toyota enhanced only)."
+            )
+        return self.transport.request(payload)
+
+    def read_pid_bytes(self, pid):
+        """Request a Mode 01 PID and return the data bytes (after the 41 xx echo)."""
+        if pid not in FJ_BY_PID:
+            raise LinkError(f"PID {pid:02X} has no FJ formula.")
+        if self.demo:
+            time.sleep(0.012)
+        payload = self.request(bytes([0x01, pid]))
+        if len(payload) < 2 or payload[0] != 0x41 or payload[1] != pid:
+            raise LinkError(f"Bad Mode 01 reply for PID {pid:02X}: {hexs(payload)}")
+        return payload[2:]
+
+    def read_param(self, pid):
+        return FJ_BY_PID[pid].decode(self.read_pid_bytes(pid))
+
+    def read_any(self, pid):
+        """Read a Mode 01 PID (int) or a Toyota enhanced parameter (string id)."""
+        if isinstance(pid, str):
+            return self.read_enhanced(pid)
+        return self.read_param(pid)
+
+    def read_enhanced(self, param_id):
+        """Read one Toyota enhanced parameter. Returns the decoded value or raises LinkError."""
+        if self.demo:
+            time.sleep(0.012)
+        if param_id in (ENH_ATF_PAN, ENH_ATF_TQC):
+            return self._read_2182(param_id)
+        if param_id in (ENH_GEAR, ENH_LOCKUP):
+            return self._read_2185(param_id)
+        raise LinkError(f"Unknown enhanced param ID: {param_id}")
+
+    def _set_header_elm(self, header_hex):
+        """Send ATSH<header> if transport is ELM-based. No-op for CAN transport."""
+        if isinstance(self.transport, ElmTransport):
+            self.transport._command(f"ATSH{header_hex}", 1.0)
+
+    def _read_2182(self, param_id):
+        """Command 21 82: ATF pan temp (bytes 0,1) and torque converter temp (bytes 2,3)."""
+        if isinstance(self.transport, ElmTransport):
+            self._set_header_elm("7E0")
+        try:
+            raw = self.request(bytes([0x21, 0x82]))
+        except LinkError as e:
+            if "NO DATA" in str(e):
+                raise LinkError(f"{param_id}: no data from Toyota enhanced command 21 82")
+            raise
+        # raw = [0x61, 0x82, A, B, C, D, ...]
+        if len(raw) < 6 or raw[0] != 0x61 or raw[1] != 0x82:
+            raise LinkError(f"Unexpected reply to 21 82: {hexs(raw)}")
+        A, B = raw[2], raw[3]
+        C, D = raw[4], raw[5]
+        atf_pan_c = (A * 256 + B) / 256 - 40
+        atf_tqc_c = (C * 256 + D) / 256 - 40
+        if param_id == ENH_ATF_PAN:
+            return round(atf_pan_c * 1.8 + 32, 1)
+        return round(atf_tqc_c * 1.8 + 32, 1)
+
+    def _read_2185(self, param_id):
+        """Command 21 85: gear (byte 0) and lock-up status (bit 7 of byte 1)."""
+        if isinstance(self.transport, ElmTransport):
+            self._set_header_elm("7E0")
+        try:
+            raw = self.request(bytes([0x21, 0x85]))
+        except LinkError as e:
+            if "NO DATA" in str(e):
+                raise LinkError(f"{param_id}: no data from Toyota enhanced command 21 85")
+            raise
+        # raw = [0x61, 0x85, gear, lockup_byte, ...]
+        if len(raw) < 4 or raw[0] != 0x61 or raw[1] != 0x85:
+            raise LinkError(f"Unexpected reply to 21 85: {hexs(raw)}")
+        if param_id == ENH_GEAR:
+            return raw[2]
+        return 1 if (raw[3] >> 7) & 1 else 0
+
+    def read_dtcs(self, mode):
+        """Read stored (03), pending (07), or permanent (0A) fault codes."""
+        try:
+            payload = self.request(bytes([mode]))
+        except LinkError as e:
+            if "NO DATA" in str(e):
+                return []
+            raise
+        return parse_dtcs(payload)
+
+    def clear_codes(self):
+        """Send Mode 04. Returns the raw response bytes."""
+        payload = self.request(bytes([0x04]))
+        return payload
+
+    def code_lines(self):
+        lines = []
+        for title, mode in (("Stored (Mode 03)", 0x03), ("Pending (Mode 07)", 0x07), ("Permanent (Mode 0A)", 0x0A)):
+            codes = self.read_dtcs(mode)
+            if not codes:
+                lines.append(f"{title}: none")
+                continue
+            lines.append(f"{title}:")
+            for code in codes:
+                lines.append(f"  {code}  {describe_dtc(code)}")
+        if self.demo:
+            lines.append("DEMO: these codes are simulated, not read from an FJ Cruiser.")
+        return lines
+
+    def raw_request(self, data):
+        payload = self.request(data)
+        text = hexs(payload)
+        if len(data) >= 2 and data[0] == 0x01 and data[1] in FJ_BY_PID:
+            try:
+                val = FJ_BY_PID[data[1]].decode(payload[2:])
+                text += f"  ->  {val} {FJ_BY_PID[data[1]].unit}"
+            except (IndexError, TypeError, ValueError):
+                pass
+        return f"Sent {hexs(data)}  ->  {text}"
+
+
+# --- Link factory ------------------------------------------------------------
+
+def open_link(port, adapter, on_info, can_clock=8):
+    """Open an FJ link. port is DEMO, DEMO-CAN, auto, or a serial device."""
+    key = (port or "").upper()
+    if key.startswith("DEMO"):
+        ser = FakeFjCan() if "CAN" in key else FakeFjElm()
+        transport = CanTransport(ser) if "CAN" in key else ElmTransport(ser)
+        link = FjLink(transport, demo=True)
+        link.prepare(on_info, can_clock)
+        return link
+
+    kind, baud = adapter, None
+    if port == "auto":
+        last = None
+        for cand in _usb_candidates():
+            try:
+                kind, baud = identify_port(cand, on_info)
+                port = cand
+                break
+            except LinkError as e:
+                last = e
+        else:
+            raise LinkError(str(last) if last else "No USB serial adapter found.")
+    elif kind == "auto":
+        kind, baud = identify_port(port, on_info)
+    else:
+        baud = 115200 if kind == "can" else 38400
+
+    ser = _open_serial(port, baud)
+    transport = CanTransport(ser) if kind == "can" else ElmTransport(ser)
+    link = FjLink(transport, demo=False)
+    try:
+        link.prepare(on_info, can_clock)
+    except Exception:
+        ser.close()
+        raise
+    return link
+
+
+# All parameter IDs for a full scan: Mode 01 pids + enhanced string keys.
+ALL_PARAM_IDS = [p.pid for p in FJ_PARAMS] + [ENH_ATF_PAN, ENH_ATF_TQC, ENH_GEAR, ENH_LOCKUP]
+
+# Combined by-id lookup (for CsvLog and display).
+FJ_ALL_BY_ID = dict(FJ_BY_PID)
+FJ_ALL_BY_ID.update(FJ_ENHANCED_PARAMS)
+
+
+# --- CLI runner --------------------------------------------------------------
+
+JEEP_ONLY_SWITCHES = ("--actuator", "--idle", "--fast-o2", "--normal-logic")
+
+JEEP_ONLY_MSG = (
+    "That switch is for the 1991-95 Jeep SCI bus. "
+    "The FJ Cruiser profile uses standard OBD-II and Toyota enhanced reads only. "
+    "Use --codes, --pids, --all, --adapter, --can-clock, or --clear-codes."
+)
+
+
+def run_cli(port, adapter, codes_only, pids, seconds, want_all, clear_codes, yes, can_clock,
+            on_info=print, send=None):
+    """Text-mode FJ scan."""
+    link = open_link(port, adapter, on_info, can_clock)
+    try:
+        if send:
+            print(link.raw_request(bytes.fromhex(send)))
+            return
+        if clear_codes:
+            if not yes:
+                print("Type YES to clear all stored and pending fault codes on the FJ Cruiser: ", end="", flush=True)
+                answer = input().strip()
+                if answer != "YES":
+                    print("Aborted.")
+                    return
+            link.clear_codes()
+            print("Codes cleared.")
+        for line in link.code_lines():
+            print(line)
+        if codes_only:
+            return
+        # Build the PID list for live data.
+        if want_all:
+            active_pids = ALL_PARAM_IDS
+        elif pids:
+            active_pids = pids
+        else:
+            active_pids = [p.pid for p in FJ_PARAMS if p.default_on] + \
+                          [ENH_ATF_PAN, ENH_ATF_TQC, ENH_GEAR, ENH_LOCKUP]
+
+        # Filter Mode 01 PIDs against support bitmap; enhanced params are always attempted.
+        filtered = []
+        for pid in active_pids:
+            if isinstance(pid, int) and not link.is_pid_supported(pid):
+                on_info(f"Note: PID {pid:02X} not in support bitmap, skipping.")
+                continue
+            filtered.append(pid)
+        active_pids = filtered
+
+        from xj_scan import CsvLog
+        log = CsvLog(active_pids, FJ_ALL_BY_ID, "fj")
+        print(f"Logging to {log.path}  (Ctrl+C to stop)", flush=True)
+        stop_at = time.monotonic() + seconds if seconds else None
+        try:
+            while stop_at is None or time.monotonic() < stop_at:
+                values = {}
+                for pid in active_pids:
+                    try:
+                        values[pid] = link.read_any(pid)
+                    except LinkError as e:
+                        values[pid] = ""
+                        on_info(f"  {FJ_ALL_BY_ID[pid].name}: {e}")
+                log.write(values)
+                print(" | ".join(
+                    f"{FJ_ALL_BY_ID[p].name}: {values[p]}{FJ_ALL_BY_ID[p].unit}"
+                    for p in active_pids
+                ), flush=True)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            log.close()
+            print(f"Saved {log.path}")
+    finally:
+        link.close()

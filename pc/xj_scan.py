@@ -1,10 +1,13 @@
-"""XJ Scan: live engine data from a 1991-1995 Jeep, or a 2023 Ram 1500 TRX.
+"""XJ Scan: live engine data from a 1991-1995 Jeep, a 2023 Ram 1500 TRX, or a 2012 Toyota FJ Cruiser.
 
     python3 xj_scan.py                         window for the Jeep (DEMO is a simulated 4.0L)
     python3 xj_scan.py --cli DEMO              text mode against the simulated Jeep
     python3 xj_scan.py --vehicle trx --cli DEMO
                                                text mode against a simulated 6.2L TRX
     python3 xj_scan.py --vehicle trx           window for the TRX (DEMO, an ELM327, or the CAN bridge)
+    python3 xj_scan.py --vehicle fj --cli DEMO
+                                               text mode against a simulated 2012 FJ Cruiser
+    python3 xj_scan.py --vehicle fj            window for the FJ Cruiser (DEMO, ELM327, or CAN bridge)
 """
 
 import argparse
@@ -16,6 +19,10 @@ import sys
 import threading
 import time
 
+from fj_obd import (
+    FJ_ALL_BY_ID, FJ_BY_PID as FJ_PARAMS_BY_PID, FJ_ENHANCED_PARAMS, FJ_PARAMS, JEEP_ONLY_MSG,
+    open_link as open_fj,
+)
 from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
 
@@ -187,6 +194,9 @@ class Worker(threading.Thread):
             if self.vehicle == "trx":
                 self.by_pid = TRX_BY_PID
                 self.link = open_trx(arg["port"], arg.get("adapter", "auto"), self.info, arg.get("can_clock", 8))
+            elif self.vehicle == "fj":
+                self.by_pid = FJ_ALL_BY_ID
+                self.link = open_fj(arg["port"], arg.get("adapter", "auto"), self.info, arg.get("can_clock", 8))
             else:
                 self.by_pid = PARAMS_BY_PID
                 self.link = connect(arg["port"], arg["inverted"], arg["byte_order"], self.info)
@@ -195,6 +205,8 @@ class Worker(threading.Thread):
         elif cmd == "vehicle":
             self.vehicle = arg
             self.by_pid = TRX_BY_PID if arg == "trx" else PARAMS_BY_PID
+            if arg == "fj":
+                self.by_pid = FJ_ALL_BY_ID
         elif cmd == "disconnect":
             self.disconnect()
         elif cmd == "pids":
@@ -204,7 +216,7 @@ class Worker(threading.Thread):
             self.events.put(("live", self.live))
         elif cmd == "log":
             if arg and self.log is None:
-                self.log = CsvLog(self.pids, self.by_pid, "trx" if self.vehicle == "trx" else "xj")
+                self.log = CsvLog(self.pids, self.by_pid, self.vehicle if self.vehicle in ("trx", "fj") else "xj")
                 self.info(f"Logging to {self.log.path}")
             elif not arg and self.log is not None:
                 self.log.close()
@@ -216,7 +228,7 @@ class Worker(threading.Thread):
         elif self.link is None:
             self.info("Connect first.")
         elif cmd == "codes":
-            if self.vehicle == "trx":
+            if self.vehicle in ("trx", "fj"):
                 for line in self.link.code_lines():
                     self.info(line)
             else:
@@ -229,10 +241,16 @@ class Worker(threading.Thread):
         elif cmd == "erase":
             if self.vehicle == "trx":
                 self.info(SGW_LONG)
+            elif self.vehicle == "fj":
+                # No Secure Gateway on a 2012 Toyota; the window asked for confirmation first.
+                self.link.clear_codes()
+                self.info("Erase sent (Mode 04). Reading codes again:")
+                for line in self.link.code_lines():
+                    self.info(line)
             else:
                 self.info(f"Erase response: {hexs(self.link.erase_codes()) or 'nothing'}")
         elif cmd == "rawsend":
-            if self.vehicle == "trx":
+            if self.vehicle in ("trx", "fj"):
                 self.info(self.link.raw_request(arg))
             else:
                 self.info(f"Sent {hexs(arg)}  ->  received {hexs(self.link.raw_send(arg)) or 'nothing'}")
@@ -255,9 +273,12 @@ class Worker(threading.Thread):
             if not self.commands.empty():
                 return  # let a button press through; the next loop resumes polling
             try:
-                values[pid] = self.link.read_param(pid)
+                if self.vehicle == "fj":
+                    values[pid] = self.link.read_any(pid)   # int Mode 01 PID or enhanced string id
+                else:
+                    values[pid] = self.link.read_param(pid)
             except LinkError as e:
-                name = self.by_pid[pid].name if pid in self.by_pid else f"{pid:02X}"
+                name = self.by_pid[pid].name if pid in self.by_pid else (f"{pid:02X}" if isinstance(pid, int) else str(pid))
                 errors.append(f"{name}: {e}")
         if values and self.log:
             self.log.write(values)
@@ -285,7 +306,7 @@ def run_gui(initial_vehicle="xj"):
     style.configure("Big.Treeview", font=("Segoe UI", 14), rowheight=30)
     style.configure("Big.Treeview.Heading", font=("Segoe UI", 11, "bold"))
 
-    veh_labels = {"xj": "1994 Cherokee XJ", "trx": "2023 Ram 1500 TRX"}
+    veh_labels = {"xj": "1994 Cherokee XJ", "trx": "2023 Ram 1500 TRX", "fj": "2012 Toyota FJ Cruiser"}
     label_to_vehicle = {label: key for key, label in veh_labels.items()}
     adapter_ids = {
         "auto": ("auto", 8),
@@ -298,7 +319,7 @@ def run_gui(initial_vehicle="xj"):
     veh.pack(fill="x")
     ttk.Label(veh, text="Vehicle").pack(side="left")
     vehicle_var = tk.StringVar(value=veh_labels.get(initial_vehicle, veh_labels["xj"]))
-    ttk.Combobox(veh, textvariable=vehicle_var, width=22, state="readonly",
+    ttk.Combobox(veh, textvariable=vehicle_var, width=24, state="readonly",
                  values=list(veh_labels.values())).pack(side="left", padx=4)
     adapter_label = ttk.Label(veh, text="Adapter")
     adapter_var = tk.StringVar(value="auto")
@@ -319,7 +340,8 @@ def run_gui(initial_vehicle="xj"):
     def refresh_ports():
         found = list(list_ports.comports()) if list_ports else []
         ports = [f"{p.device} - {p.description}" for p in found]
-        demo = "DEMO - simulated TRX" if current_vehicle() == "trx" else "DEMO - simulated Jeep"
+        demo = {"trx": "DEMO - simulated TRX", "fj": "DEMO - simulated FJ Cruiser"}.get(
+            current_vehicle(), "DEMO - simulated Jeep")
         choices = ports + [demo]
         port_box["values"] = choices
         if port_var.get() in choices:
@@ -396,6 +418,8 @@ def run_gui(initial_vehicle="xj"):
     pick_vars = {}
 
     def param_list():
+        if current_vehicle() == "fj":
+            return FJ_PARAMS + list(FJ_ENHANCED_PARAMS.values())
         return TRX_PARAMS if current_vehicle() == "trx" else PARAMS
 
     def rebuild_picks():
@@ -479,6 +503,8 @@ def run_gui(initial_vehicle="xj"):
     def send_pids():
         pids = selected_pids()
         by_pid = TRX_BY_PID if current_vehicle() == "trx" else PARAMS_BY_PID
+        if current_vehicle() == "fj":
+            by_pid = FJ_ALL_BY_ID
         worker.commands.put(("pids", pids))
         table.delete(*table.get_children())
         for pid in pids:
@@ -495,6 +521,12 @@ def run_gui(initial_vehicle="xj"):
             adapter_label.pack(side="left", padx=(12, 0))
             adapter_box.pack(side="left", padx=4)
             root.title("TRX Scan - 2023 Ram 1500")
+            raw_var.set("01 0C")
+        elif vid == "fj":
+            sci_frame.pack_forget()
+            adapter_label.pack(side="left", padx=(12, 0))
+            adapter_box.pack(side="left", padx=4)
+            root.title("FJ Scan - 2012 Toyota FJ Cruiser")
             raw_var.set("01 0C")
         else:
             adapter_label.pack_forget()
@@ -585,8 +617,12 @@ def run_gui(initial_vehicle="xj"):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--vehicle", choices=["xj", "trx"], default="xj",
-                    help="xj: 1991-95 Jeep SCI (default). trx: 2023 Ram 1500 TRX, standard OBD-II")
+    ap.add_argument("--vehicle", choices=["xj", "trx", "fj"], default="xj",
+                    help="xj: 1991-95 Jeep SCI (default). trx: 2023 Ram 1500 TRX, standard OBD-II. "
+                         "fj: 2012 Toyota FJ Cruiser, standard OBD-II plus Toyota ATF/gear reads")
+    ap.add_argument("--clear-codes", action="store_true",
+                    help="FJ only, with --cli: clear fault codes (Mode 04) after typing YES")
+    ap.add_argument("--yes", action="store_true", help="with --clear-codes: skip the YES prompt")
     ap.add_argument("--adapter", choices=["auto", "elm", "can"], default="auto",
                     help="TRX only: ELM327/STN, the Nano+MCP2515 bridge, or probe the port")
     ap.add_argument("--can-clock", type=int, choices=[8, 16], default=8,
@@ -610,6 +646,10 @@ def main():
     ap.add_argument("--send", metavar="HEX", help="with --cli: send raw bytes (e.g. '1A 02' switch test, "
                     "'15 01 23' read memory) one at a time with echo, print the reply, and exit")
     args = ap.parse_args()
+    if args.clear_codes and args.vehicle != "fj":
+        sys.exit("--clear-codes is for the FJ Cruiser profile (--vehicle fj)."
+                 + (" " + SGW_SHORT if args.vehicle == "trx" else ""))
+
     if args.vehicle == "trx":
         if args.actuator or args.idle or args.fast_o2 or args.normal_logic:
             sys.exit("That switch talks to the 1991-95 Jeep SCI bus. "
@@ -631,6 +671,34 @@ def main():
             from trx_obd import run_cli as run_trx_cli
             run_trx_cli(args.cli, args.adapter, args.codes, pids, args.seconds, args.all, args.o2,
                         args.send, args.can_clock)
+        except LinkError as e:
+            sys.exit(f"ERROR: {e}")
+        return
+    if args.vehicle == "fj":
+        if args.actuator or args.idle or args.fast_o2 or args.normal_logic:
+            sys.exit(JEEP_ONLY_MSG)
+        if args.o2:
+            sys.exit("--o2 is for the Jeep and the TRX. For the FJ use --pids 24,28.")
+        if not args.cli:
+            run_gui("fj")
+            return
+        pids = None
+        if args.pids:
+            pids = []
+            for tok in args.pids.split(","):
+                tok = tok.strip()
+                try:
+                    pid = int(tok, 16)
+                except ValueError:
+                    sys.exit(f"PIDs are hex, for example 0C,0D,10. Got {tok!r}.")
+                if pid in FJ_PARAMS_BY_PID:
+                    pids.append(pid)
+                else:
+                    sys.exit(f"No FJ formula for PID {pid:02X}. This tool does not invent PID addresses.")
+        try:
+            from fj_obd import run_cli as run_fj_cli
+            run_fj_cli(args.cli, args.adapter, args.codes, pids, args.seconds, args.all,
+                       args.clear_codes, args.yes, args.can_clock, send=args.send)
         except LinkError as e:
             sys.exit(f"ERROR: {e}")
         return

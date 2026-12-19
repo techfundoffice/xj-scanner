@@ -101,18 +101,58 @@ arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega3
 .venv/bin/python pc/xj_scan.py --vehicle trx --cli auto --adapter can
 ```
 
+## 2012 Toyota FJ Cruiser
+
+A 4.0L 1GR-FE V6 (naturally aspirated) with the A750F 5-speed automatic. It uses standard OBD-II on the 16-pin port under the dash: ISO 15765-4 CAN, 11-bit IDs, 500 kbit/s, CANH on pin 6 and CANL on pin 14. Pick it with `--vehicle fj`, or choose **2012 Toyota FJ Cruiser** in the window's Vehicle list.
+
+Prove the laptop side with no adapter and no vehicle:
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle fj --cli DEMO --seconds 5
+.venv/bin/python pc/xj_scan.py --vehicle fj            # window: DEMO, Connect, Start live data
+.venv/bin/python pc/test_fj.py
+```
+
+**Standard Mode 01 readings:** engine speed, vehicle speed, coolant and intake air temperature, engine load, throttle, manifold pressure (kPa; there is no boost reading because the engine is naturally aspirated), barometric pressure, timing advance, mass air flow, short- and long-term fuel trim for banks 1 and 2, upstream A/F sensors bank 1 and bank 2 sensor 1 (lambda, PIDs 24 and 28), downstream O2 sensors bank 1 and bank 2 sensor 2 (volts, PIDs 15 and 19), catalyst temperatures 3C-3F, fuel level, battery voltage, and (off by default) ambient temperature, run time and oil temperature. At connect the tool reads the Mode 01 support bitmaps and skips any of these the ECU says it does not support.
+
+**Fault codes:** stored (Mode 03), pending (Mode 07) and permanent (Mode 0A). A 2012 Toyota has no Secure Gateway, so clearing codes (Mode 04) is allowed, always after a confirmation: the window asks "Erase fault codes...", and the CLI asks you to type YES.
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle fj --cli auto --codes
+.venv/bin/python pc/xj_scan.py --vehicle fj --cli auto --clear-codes     # asks for YES first
+```
+
+Clearing codes also turns off the check-engine light and resets the readiness monitors and learned fuel trims, so the emissions monitors have to run again before an inspection.
+
+**Transmission data (Toyota enhanced reads):** ATF pan temperature and torque-converter temperature (header 7E0, request `21 82`), and current gear and torque-converter lock-up (header 7E0, request `21 85`). These definitions come from OBDb's Toyota FJ Cruiser signal set. OBDb's recorded 2012 test responses list both commands as supported on model year 2012. They are kept in `pc/fj_enhanced_pids.json` with the source and license. No other enhanced commands are sent.
+
+**Adapters:** the same two as the TRX.
+
+- **ELM327 or STN USB** is the simpler choice: plug it into the OBD port and the laptop. A Bluetooth adapter already paired as a serial port also works.
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle fj --cli auto
+```
+
+- **Nano + MCP2515** running `arduino/trx_can`: CANH to OBD pin 6, CANL to pin 14, ground to pin 5. Power the Nano from USB. **Do not connect OBD pin 16 (12 V).**
+
+```sh
+arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega328old arduino/trx_can
+.venv/bin/python pc/xj_scan.py --vehicle fj --cli auto --adapter can
+```
+
 ## What's in here
 
 | Folder | What |
 |---|---|
 | `arduino/` | Nano sketches: `xj_bridge` (Jeep SCI), `xj_sniff`, and `trx_can` (MCP2515) |
-| `pc/` | The scanner. `xj_scan.py --vehicle xj` is the Jeep; `--vehicle trx` is standard OBD-II |
+| `pc/` | The scanner. `xj_scan.py --vehicle xj` is the Jeep; `--vehicle trx` is standard OBD-II; `--vehicle fj` is the 2012 FJ Cruiser |
 | `tools/` | Small helpers: summarize a log, sweep every parameter, check the computer's part number |
 | `docs/` | The plug, the wiring, the protocol, every parameter and its scaling, troubleshooting |
 | `.claude/skills/` | Step-by-step playbooks an agent follows with you |
 
 ## Credits and license
 
-Parameter IDs, scaling formulas, the OBD1 message sequence and fault code text come from [ChryslerScanner](https://github.com/laszlodaniel/ChryslerScanner) by László Dániel (GPLv3). The fuel-trim scale was settled from the disassembled SBEC code in [AR1972/jeep_2.5L](https://github.com/AR1972/jeep_2.5L). This repo is GPLv3 as well.
+Parameter IDs, scaling formulas, the OBD1 message sequence and fault code text come from [ChryslerScanner](https://github.com/laszlodaniel/ChryslerScanner) by László Dániel (GPLv3). The fuel-trim scale was settled from the disassembled SBEC code in [AR1972/jeep_2.5L](https://github.com/AR1972/jeep_2.5L). This repo is GPLv3 as well. The Toyota enhanced transmission readings for the FJ Cruiser (ATF temperatures, gear, lock-up) come from [OBDb Toyota-FJ-Cruiser](https://github.com/OBDb/Toyota-FJ-Cruiser) by [OBDb](https://github.com/OBDb), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); `pc/fj_enhanced_pids.json` is under CC BY-SA 4.0.
 
 This is a hobby project. It talks to your engine computer; you use it at your own risk.
