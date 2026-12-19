@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    # Manual dispatch builds and uploads artifacts but does NOT create a release.
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact_name: xj-scan-linux
+            exe_path: dist/xj-scan
+            archive_cmd: |
+              cd dist
+              tar czf xj-scan-linux.tar.gz xj-scan
+              ls -lh xj-scan-linux.tar.gz
+            archive_path: dist/xj-scan-linux.tar.gz
+
+          - os: windows-latest
+            artifact_name: xj-scan-windows
+            exe_path: dist/xj-scan.exe
+            archive_cmd: |
+              cd dist
+              Compress-Archive -Path xj-scan.exe -DestinationPath xj-scan-windows.zip -Force
+              dir xj-scan-windows.zip
+            archive_path: dist/xj-scan-windows.zip
+
+          - os: macos-latest
+            artifact_name: xj-scan-macos
+            exe_path: dist/xj-scan
+            archive_cmd: |
+              cd dist
+              tar czf xj-scan-macos.tar.gz xj-scan
+              ls -lh xj-scan-macos.tar.gz
+            archive_path: dist/xj-scan-macos.tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: pip install .
+
+      - name: Install PyInstaller
+        run: pip install pyinstaller
+
+      - name: Build (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: bash packaging/build.sh
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\packaging\build.ps1
+
+      - name: Smoke test – Jeep DEMO
+        run: ${{ matrix.exe_path }} --cli DEMO --seconds 3
+
+      - name: Smoke test – TRX DEMO
+        run: ${{ matrix.exe_path }} --vehicle trx --cli DEMO --seconds 3
+
+      - name: Archive binary (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: ${{ matrix.archive_cmd }}
+
+      - name: Archive binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ${{ matrix.archive_cmd }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.archive_path }}
+
+  release:
+    # Only runs on a tag push, not on workflow_dispatch.
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/xj-scan-linux/xj-scan-linux.tar.gz
+            artifacts/xj-scan-macos/xj-scan-macos.tar.gz
+            artifacts/xj-scan-windows/xj-scan-windows.zip
+          generate_release_notes: true

@@ -11,6 +11,8 @@
     python3 xj_scan.py --vehicle fj            window for the FJ Cruiser (DEMO, ELM327, or CAN bridge)
 """
 
+from __future__ import annotations
+
 import argparse
 import csv
 import datetime
@@ -25,6 +27,7 @@ from fj_obd import (
     open_link as open_fj,
 )
 from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
+from xj_appdata import __version__, log_dir
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
 from pro_obd import (
     LiveStats,
@@ -45,15 +48,24 @@ from reference_data import (
 # The vehicle used when --vehicle is not given (CLI and window).
 DEFAULT_VEHICLE = "fj"
 
-LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+# Resolved at first use so tests can override via XJ_LOG_DIR before importing.
+_LOG_DIR_CACHE: str | None = None
+
+
+def _log_dir() -> str:
+    global _LOG_DIR_CACHE
+    if _LOG_DIR_CACHE is None:
+        _LOG_DIR_CACHE = str(log_dir())
+    return _LOG_DIR_CACHE
 
 
 class CsvLog:
     def __init__(self, pids, by_pid=None, prefix="xj"):
         self.by_pid = PARAMS_BY_PID if by_pid is None else by_pid
-        os.makedirs(LOG_DIR, exist_ok=True)
+        log_directory = _log_dir()
+        os.makedirs(log_directory, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.path = os.path.join(LOG_DIR, f"{prefix}_{stamp}.csv")
+        self.path = os.path.join(log_directory, f"{prefix}_{stamp}.csv")
         self.pids = list(pids)
         self.file = open(self.path, "w", newline="", encoding="utf-8")
         self.writer = csv.writer(self.file)
@@ -235,8 +247,8 @@ class Worker(threading.Thread):
             self.events.put(("live", self.live))
         elif cmd == "log":
             if arg and self.log is None:
-                os.makedirs(LOG_DIR, exist_ok=True)
-                self.log = SessionRecorder(self.vehicle if self.vehicle in ("trx", "fj") else "xj", self.pids, self.by_pid, out_dir=LOG_DIR)
+                os.makedirs(_log_dir(), exist_ok=True)
+                self.log = SessionRecorder(self.vehicle if self.vehicle in ("trx", "fj") else "xj", self.pids, self.by_pid, out_dir=_log_dir())
                 self.info(f"Recording session to {self.log.jsonl_path} and {self.log.csv_path}")
             elif not arg and self.log is not None:
                 self.log.close()
@@ -1048,6 +1060,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"xj-scanner {__version__}")
     ap.add_argument("--vehicle", choices=["xj", "trx", "fj"], default=DEFAULT_VEHICLE,
                     help="xj: 1991-95 Jeep SCI. trx: 2023 Ram 1500 TRX, standard OBD-II. "
                          "fj: 2012 Toyota FJ Cruiser (default), standard OBD-II plus Toyota ATF/gear reads")
@@ -1090,7 +1103,21 @@ def main():
                     help="play back a recorded .jsonl session log in the terminal and exit")
     ap.add_argument("--reference", nargs="?", const="all", default=None, metavar="SECTION",
                     help="print mechanic reference for the selected vehicle (optional section name, e.g. fluids, dtcs) and exit")
+    ap.add_argument("--install-shortcut", action="store_true",
+                    help="create desktop/Start-Menu launchers for XJ Scan (Jeep) and XJ Scan (TRX)")
+    ap.add_argument("--uninstall-shortcut", action="store_true",
+                    help="remove launchers created by --install-shortcut")
+    ap.add_argument("--shortcut-dir", metavar="DIR", default="",
+                    help="override the directory where shortcuts are written (for testing)")
     args = ap.parse_args()
+
+    if args.install_shortcut or args.uninstall_shortcut:
+        from xj_shortcuts import manage_shortcuts
+        manage_shortcuts(
+            install=args.install_shortcut,
+            override_dir=args.shortcut_dir or None,
+        )
+        return
 
     if args.reference is not None:
         print(format_reference_text(args.vehicle, None if args.reference == "all" else args.reference))
@@ -1245,6 +1272,16 @@ def main():
             sys.exit(f"ERROR: {e}")
     else:
         run_gui("xj")
+
+
+def main_trx() -> None:
+    """Entry point that defaults --vehicle to trx (used by the xj-scan-trx console script)."""
+    import sys
+    # Inject --vehicle trx at position 1 if not already specified
+    if "--vehicle" not in sys.argv:
+        sys.argv.insert(1, "trx")
+        sys.argv.insert(1, "--vehicle")
+    main()
 
 
 if __name__ == "__main__":
