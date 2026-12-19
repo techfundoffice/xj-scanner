@@ -115,3 +115,82 @@ The bridge prints `TRXCAN 1.0 OK 8MHz` when the chip starts. `FAIL` means SPI wi
 `DEMO` is the ELM-shaped simulator. `DEMO-CAN` is the same truck behind the Nano's text protocol, which is how the ISO-TP reassembly is checked. Both invent a pull, a cruise, and an idle, and both invent stored codes P0300 and P0171. The console says those codes are simulated.
 
 Key on (engine running if you want rpm and O2 to mean something) for a real truck. Close any other program that has the serial port open.
+
+## Live graph (GUI window)
+
+When you open the TRX window and start live data, three stacked panels appear on the right side:
+
+| Panel | Traces |
+|---|---|
+| Boost (psi) | Boost in psi (MAP minus baro). Negative means manifold vacuum. |
+| Fuel trim (%) | STFT bank 1 (red), LTFT bank 1 (orange), STFT bank 2 (green), LTFT bank 2 (teal) |
+| Timing (deg) | Timing advance in degrees |
+
+The graph shows the last 60 seconds. None values (unavailable PIDs) produce visible gaps. The XJ window is unchanged and has no graph panel.
+
+To see the graph without a truck:
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle trx
+# Pick DEMO in the port box, click Connect, then Start live data
+```
+
+## Lean-under-boost heuristic flags
+
+> **This is a heuristic flag, not a tuner's diagnosis.** It looks at the numbers the OBD port gives and applies simple thresholds. A proper diagnosis needs a datalogger and tuning software (HP Tuners, EFI Live, or equivalent) with access to enhanced PIDs the Secure Gateway blocks.
+
+The program watches for lean conditions while the engine is under boost. It fires one of three rules when the evidence is clearest, and shows a banner in the GUI and a section in `drive_report.py` output.
+
+### Under-boost condition
+
+A sample counts as "under boost" when either threshold is met:
+
+| Constant | Default | Meaning |
+|---|---|---|
+| `BOOST_MIN_PSI` | 5.0 psi | MAP minus baro ≥ this value |
+| `LOAD_HIGH_PCT` | 70.0 % | Engine load ≥ this value (covers low-rpm belt-driven boost) |
+
+### Rules
+
+| Rule | What fires it | Constants |
+|---|---|---|
+| **A — trim lean** | STFT + LTFT on either bank ≥ threshold | `LEAN_TRIM_PCT = 15.0 %` |
+| **B — O2 lean** | Wideband lambda (PID 24/26) > threshold; falls back to narrowband voltage < threshold if wideband is absent | `LAMBDA_LEAN = 0.95`, `O2V_LEAN = 0.45 V` |
+| **C — timing pull** | Timing advance has dropped ≥ threshold below the recent rolling max while under boost | `TIMING_PULL_DEG = 5.0 deg`, `TIMING_WINDOW_S = 10.0 s` |
+
+Additional filter constants:
+
+| Constant | Default | Meaning |
+|---|---|---|
+| `LEAN_MIN_SECONDS` | 0.5 s | Rule must persist this long before it counts |
+| `DEBOUNCE_SECONDS` | 2.0 s | Events closer than this are merged into one |
+
+### Severity
+
+| Rules fired | Label |
+|---|---|
+| 1 rule | **WATCH** — something to monitor |
+| 2 or more rules | **WARNING** — multiple independent signals agree |
+
+### In the GUI
+
+A banner appears above the graph. It is yellow for WATCH and orange-red for WARNING. It clears automatically when the condition stops.
+
+### In drive_report.py
+
+A `LEAN-UNDER-BOOST HEURISTIC FLAGS` section appears at the end of a TRX report. For each event it lists start time, duration, peak boost, peak rpm, the trims on both banks, the worst lambda seen, the timing drop, and which rules fired. The section is clearly labeled as a heuristic estimate.
+
+```sh
+.venv/bin/python tools/drive_report.py pc/logs/trx_XXXX.csv
+```
+
+### Seeing it in DEMO
+
+The DEMO simulator runs a 90-second loop. The second pull (roughly 35–55 s into the loop) contains a scripted lean excursion that fires all three rules. Run for 120 seconds to cover it at least once:
+
+```sh
+.venv/bin/python pc/xj_scan.py --vehicle trx --cli DEMO --seconds 120
+.venv/bin/python tools/drive_report.py pc/logs/trx_XXXX.csv
+```
+
+The report will show at least one WARNING event with rules A + B + C. The first pull (0–10 s of the loop) is healthy and produces no flags.

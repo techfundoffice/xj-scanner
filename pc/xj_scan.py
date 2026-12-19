@@ -17,7 +17,15 @@ import threading
 import time
 
 from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
+from trx_analysis import (
+    LeanDetector,
+    RollingBuffer,
+    live_row_to_internal,
+)
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
+
+# Height of the TRX live-graph panel; the TRX window grows by this much.
+GRAPH_HEIGHT_PX = 300
 
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 
@@ -158,6 +166,9 @@ class Worker(threading.Thread):
         self.show_raw = False
         self.vehicle = "xj"
         self.by_pid = PARAMS_BY_PID
+        # TRX analysis state (reset on each connect)
+        self._buffer = RollingBuffer()
+        self._detector = LeanDetector()
 
     def info(self, text):
         self.events.put(("info", text))
@@ -187,6 +198,8 @@ class Worker(threading.Thread):
             if self.vehicle == "trx":
                 self.by_pid = TRX_BY_PID
                 self.link = open_trx(arg["port"], arg.get("adapter", "auto"), self.info, arg.get("can_clock", 8))
+                self._buffer = RollingBuffer()
+                self._detector = LeanDetector()
             else:
                 self.by_pid = PARAMS_BY_PID
                 self.link = connect(arg["port"], arg["inverted"], arg["byte_order"], self.info)
@@ -263,6 +276,21 @@ class Worker(threading.Thread):
             self.log.write(values)
         rate = 1.0 / max(1e-3, time.monotonic() - start)
         self.events.put(("values", (values, rate, errors)))
+
+        # TRX only: feed the rolling buffer and lean detector
+        if self.vehicle == "trx" and values:
+            ts = time.monotonic()
+            row = live_row_to_internal(values, ts)
+            self._buffer.add(row)
+            active = self._detector.feed(row)
+            self.events.put(("graph", self._buffer.rows()))
+            if active:
+                rules = sorted(active)
+                sev = "warning" if len(rules) >= 2 else "watch"
+                desc = "Rules " + "+".join(rules)
+                self.events.put(("alert", (sev, desc)))
+            else:
+                self.events.put(("alert", (None, "")))
 
 
 def run_gui(initial_vehicle="xj"):
@@ -421,6 +449,22 @@ def run_gui(initial_vehicle="xj"):
     rate_var = tk.StringVar(value="Not connected")
     ttk.Label(right, textvariable=rate_var).pack(anchor="w")
 
+    # TRX live graph (hidden when XJ is selected)
+    _graph_ref = [None]   # holds TrxGraph or None
+    last_alert = [(None, "")]
+
+    def _ensure_graph():
+        if _graph_ref[0] is None:
+            try:
+                from trx_graph import TrxGraph
+                _graph_ref[0] = TrxGraph(graph_host)
+                _graph_ref[0].pack(fill="both", expand=True)
+            except Exception:
+                _graph_ref[0] = None
+
+    graph_host = tk.Frame(right, height=GRAPH_HEIGHT_PX)   # host frame, initially hidden
+    graph_host.pack_propagate(False)
+
     buttons = ttk.Frame(right)
     buttons.pack(fill="x", pady=4)
     live_btn = ttk.Button(buttons, text="Start live data", state="disabled")
@@ -462,7 +506,31 @@ def run_gui(initial_vehicle="xj"):
                     command=lambda: worker.commands.put(("show_raw", show_raw_var.get()))).pack(side="left", padx=8)
 
     # console
-    console = tk.Text(root, height=10, font=("Consolas", 10))
+    # Pick the first monospace family that is actually installed; if none
+    # of the known names are present, fall back to whatever TkFixedFont
+    # uses so we never hand Tk a name it has to silently substitute.
+    def _pick_mono_font(size=10):
+        import tkinter.font as _tkfont
+        installed = {f.lower() for f in _tkfont.families()}
+        candidates = [
+            "Consolas",        # Windows
+            "Menlo",           # macOS
+            "Monaco",          # macOS (older)
+            "DejaVu Sans Mono",
+            "Liberation Mono",
+            "Noto Sans Mono",
+            "Nimbus Mono PS",
+            "Ubuntu Mono",
+            "Courier New",
+            "Courier",
+        ]
+        for name in candidates:
+            if name.lower() in installed:
+                return (name, size)
+        # Absolute fallback: use what TkFixedFont actually resolves to
+        return (_tkfont.nametofont("TkFixedFont").actual("family"), size)
+
+    console = tk.Text(root, height=10, font=_pick_mono_font(10))
     console.pack(fill="x", padx=6, pady=(0, 6))
 
     def say(text):
@@ -496,6 +564,9 @@ def run_gui(initial_vehicle="xj"):
             adapter_box.pack(side="left", padx=4)
             root.title("TRX Scan - 2023 Ram 1500")
             raw_var.set("01 0C")
+            graph_host.pack(fill="x", pady=(4, 0), before=buttons)
+            root.geometry(f"1000x{700 + GRAPH_HEIGHT_PX + 20}")
+            _ensure_graph()
         else:
             adapter_label.pack_forget()
             adapter_box.pack_forget()
@@ -503,6 +574,8 @@ def run_gui(initial_vehicle="xj"):
                 sci_frame.pack(side="left", before=connect_btn)
             root.title("XJ Scan - 1991-95 Jeep engine data")
             raw_var.set("14 0A")
+            graph_host.pack_forget()
+            root.geometry("1000x700")
         refresh_ports()
         rebuild_picks()
         if vid == "trx":
@@ -570,6 +643,20 @@ def run_gui(initial_vehicle="xj"):
                 if errors and time.monotonic() - last_error_shown[0] > 5:
                     last_error_shown[0] = time.monotonic()
                     say("Not answering: " + "; ".join(errors))
+            elif kind == "graph":
+                if _graph_ref[0] is not None:
+                    try:
+                        _graph_ref[0].update(data)
+                    except Exception as e:   # a drawing glitch must never stop the poll loop
+                        say(f"graph: {e}")
+            elif kind == "alert":
+                sev, desc = data
+                if _graph_ref[0] is not None:
+                    _graph_ref[0].set_alert(sev, desc)
+                if (sev, desc) != last_alert[0]:   # log changes only, not every poll
+                    last_alert[0] = (sev, desc)
+                    if sev is not None:
+                        say(f"[HEURISTIC FLAG] {sev.upper()} - {desc} (not a tuner's diagnosis)")
         root.after(50, pump)
 
     def on_close():
