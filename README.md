@@ -44,8 +44,8 @@ Then, from the repo root:
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r pc/requirements.txt
 
-.venv/bin/python pc/xj_scan.py --cli DEMO --seconds 5   # simulated Jeep, then it stops
-.venv/bin/python pc/xj_scan.py                          # the window: pick DEMO, Connect, Start live data
+.venv/bin/python pc/xj_scan.py --vehicle xj --cli DEMO --seconds 5   # simulated Jeep, then it stops
+.venv/bin/python pc/xj_scan.py --vehicle xj             # the window: pick DEMO, Connect, Start live data
 ```
 
 Logs land in `pc/logs/` (gitignored). Summarize one with:
@@ -66,7 +66,7 @@ arduino-cli compile --upload -p /dev/cu.usbserial-XXXX --fqbn arduino:avr:nano:c
 On Linux, install [Arduino CLI](https://arduino.github.io/arduino-cli/installation/), run the same `core install`, and pass the port the Nano actually shows (often `/dev/ttyUSB0` on a CH340 clone). Close the Arduino Serial Monitor before the scanner, or the port is busy.
 
 ```sh
-.venv/bin/python pc/xj_scan.py --cli auto       # key ON: fault codes, then live data logged to pc/logs/
+.venv/bin/python pc/xj_scan.py --vehicle xj --cli auto   # key ON: fault codes, then live data logged to pc/logs/
 ```
 
 `auto` finds the Nano. Wiring, the breadboard layout and troubleshooting are in [docs/](docs/).
@@ -103,13 +103,13 @@ arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega3
 
 ## 2012 Toyota FJ Cruiser
 
-A 4.0L 1GR-FE V6 (naturally aspirated) with the A750F 5-speed automatic. It uses standard OBD-II on the 16-pin port under the dash: ISO 15765-4 CAN, 11-bit IDs, 500 kbit/s, CANH on pin 6 and CANL on pin 14. Pick it with `--vehicle fj`, or choose **2012 Toyota FJ Cruiser** in the window's Vehicle list.
+A 4.0L 1GR-FE V6 (naturally aspirated) with the A750F 5-speed automatic. It uses standard OBD-II on the 16-pin port under the dash: ISO 15765-4 CAN, 11-bit IDs, 500 kbit/s, CANH on pin 6 and CANL on pin 14. **The 2012 FJ Cruiser is the default vehicle:** starting the program with no `--vehicle` opens it, in the window and in text mode. You can also pick it with `--vehicle fj`, or choose **2012 Toyota FJ Cruiser** in the window's Vehicle list. The Jeep is `--vehicle xj` and the TRX is `--vehicle trx`.
 
 Prove the laptop side with no adapter and no vehicle:
 
 ```sh
-.venv/bin/python pc/xj_scan.py --vehicle fj --cli DEMO --seconds 5
-.venv/bin/python pc/xj_scan.py --vehicle fj            # window: DEMO, Connect, Start live data
+.venv/bin/python pc/xj_scan.py --cli DEMO --seconds 5  # simulated FJ Cruiser (the default), then it stops
+.venv/bin/python pc/xj_scan.py                         # the window opens on the FJ Cruiser: DEMO, Connect, Start live data
 .venv/bin/python pc/test_fj.py
 ```
 
@@ -146,7 +146,7 @@ arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega3
 | Folder | What |
 |---|---|
 | `arduino/` | Nano sketches: `xj_bridge` (Jeep SCI), `xj_sniff`, and `trx_can` (MCP2515) |
-| `pc/` | The scanner. `xj_scan.py --vehicle xj` is the Jeep; `--vehicle trx` is standard OBD-II; `--vehicle fj` is the 2012 FJ Cruiser |
+| `pc/` | The scanner. With no `--vehicle` it opens the 2012 FJ Cruiser (the default). `--vehicle xj` is the Jeep; `--vehicle trx` is the TRX |
 | `tools/` | Small helpers: summarize a log, sweep every parameter, check the computer's part number |
 | `docs/` | The plug, the wiring, the protocol, every parameter and its scaling, troubleshooting |
 | `.claude/skills/` | Step-by-step playbooks an agent follows with you |
