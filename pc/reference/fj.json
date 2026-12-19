@@ -1,0 +1,760 @@
+{
+  "vehicle_id": "fj",
+  "vehicle": "2012 Toyota FJ Cruiser (4.0L 1GR-FE V6, A750F 5-speed A/T)",
+  "attributions": [
+    {
+      "name": "OBDb/Toyota-FJ-Cruiser",
+      "license": "CC BY-SA 4.0",
+      "usage": "Toyota FJ Cruiser OBD-II sensor names and descriptions",
+      "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+    },
+    {
+      "name": "LoneStarMac/datacase",
+      "license": "Public GitHub dataset",
+      "usage": "1GR-FE engine architecture metadata (cross-checked against Toyota OM35A60U)",
+      "source": "https://github.com/LoneStarMac/datacase/blob/main/data/engines/toyota.1gr-fe.json"
+    },
+    {
+      "name": "HER-Keller/fj-frame-swap",
+      "license": "Public GitHub repository",
+      "usage": "2007 FJ Cruiser torque references (cross-checked or flagged verify in FSM for 2012)",
+      "source": "https://github.com/HER-Keller/fj-frame-swap/blob/main/data.js"
+    }
+  ],
+  "service_portals": [
+    {
+      "label": "Toyota TIS (Technical Information System — Official Factory Service Manuals & TSBs)",
+      "url": "https://techinfo.toyota.com/",
+      "source": "https://techinfo.toyota.com/"
+    },
+    {
+      "label": "2012 Toyota FJ Cruiser Owner's Manual (Official PDF, OM35A60U)",
+      "url": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf",
+      "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+    },
+    {
+      "label": "NHTSA 2012 Toyota FJ Cruiser Recalls & Manufacturer Communications",
+      "url": "https://www.nhtsa.gov/vehicle/2012/TOYOTA/FJ%252520CRUISER/SUV/4WD#manufacturerCommunications",
+      "source": "https://www.nhtsa.gov/vehicle/2012/TOYOTA/FJ%252520CRUISER/SUV/4WD#manufacturerCommunications"
+    },
+    {
+      "label": "NHTSA Public Recalls API (2012 Toyota FJ Cruiser)",
+      "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=TOYOTA&model=FJ%20CRUISER&modelYear=2012",
+      "source": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=TOYOTA&model=FJ%20CRUISER&modelYear=2012"
+    }
+  ],
+  "sections": {
+    "engine_drivetrain": {
+      "title": "Engine & Drivetrain Specs",
+      "items": [
+        {
+          "label": "Engine Model",
+          "value": "1GR-FE (4.0L DOHC 24-valve V6, Dual VVT-i)",
+          "notes": "All-aluminum block and cylinder heads; 4 valves per cylinder; sequential MPFI",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Displacement",
+          "value": "241.4 cu.in. (3,956 cc)",
+          "notes": "OM35A60U p. 484",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Bore x Stroke",
+          "value": "3.70 x 3.74 in. (94.0 x 95.0 mm)",
+          "notes": "OM35A60U p. 484",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Compression Ratio",
+          "value": "10.4:1",
+          "notes": "Post-2009 Dual VVT-i 1GR-FE variant (verify exact 2012 FJ build spec in FSM)",
+          "source": "https://github.com/LoneStarMac/datacase/blob/main/data/engines/toyota.1gr-fe.json"
+        },
+        {
+          "label": "Horsepower / Torque",
+          "value": "260 hp / 271 lb-ft peak torque",
+          "notes": "Regular-grade 87 octane unleaded fuel; LEV II / Tier 2 Bin 5 emissions",
+          "source": "https://pressroom.toyota.com/toyota-2012-fj-cruiser-fuses-off-road-prowess-with-heritage-design/"
+        },
+        {
+          "label": "Drive Belt & Valve Clearance",
+          "value": "Automatic adjustment (serpentine tensioner & hydraulic lash)",
+          "notes": "OM35A60U p. 484",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Fuel Specification & Tank",
+          "value": "87 octane (RON 91) min unleaded; 19.0 gal (72.0 L) tank",
+          "notes": "OM35A60U pp. 484, 493",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Automatic Transmission",
+          "value": "5-speed electronically controlled A750F (4WD) / A750E (2WD)",
+          "notes": "Flex Lock-Up torque converter; part-time 4WD transfer case on 4x4 A/T",
+          "source": "https://pressroom.toyota.com/toyota-2012-fj-cruiser-fuses-off-road-prowess-with-heritage-design/"
+        },
+        {
+          "label": "Manual Transmission (4WD opt.)",
+          "value": "6-speed RA61F with full-time 4WD Torsen center differential",
+          "notes": "Standard locking rear differential on 4WD models",
+          "source": "https://pressroom.toyota.com/toyota-2012-fj-cruiser-fuses-off-road-prowess-with-heritage-design/"
+        },
+        {
+          "label": "Dimensions & Wheelbase",
+          "value": "183.9 in L x 75.0 in W x 72.0 in H (4WD; 71.3 in 2WD); 105.9 in WB",
+          "notes": "Front/rear tread 63.2 in (1605 mm); OM35A60U p. 482",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Vehicle Capacity & Towing",
+          "value": "1,130 lb (510 kg) payload; 4,700 lb TWR with trailer brakes (1,000 lb w/o)",
+          "notes": "Up to 5,000 lb with optional Class IV hitch per Toyota Pressroom; OM35A60U p. 482",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Battery Charging Rates",
+          "value": "Quick charge: 15 A max; Slow charge: 5 A max",
+          "notes": "Specific gravity at 68 F: 1.250–1.290 full; OM35A60U p. 487",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        }
+      ]
+    },
+    "fluids": {
+      "title": "Fluids & Capacities",
+      "items": [
+        {
+          "label": "Engine Oil",
+          "value": "SAE 0W-20 (ILSAC multigrade) — 6.4 qt (6.1 L) w/ filter; 6.0 qt (5.7 L) w/o filter",
+          "notes": "SAE 5W-20 permitted temporarily if 0W-20 unavailable; return to 0W-20 next change (OM35A60U p. 485)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Coolant",
+          "value": "Toyota Super Long Life Coolant (SLLC, pink HOAT) — 10.4 qt (9.8 L) A/T; 9.9 qt (9.4 L) M/T",
+          "notes": "Ethylene-glycol non-silicate, non-amine, non-nitrite, non-borate; never plain water (OM35A60U p. 486)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Automatic Transmission (A750F/E)",
+          "value": "Toyota Genuine ATF WS — 11.3 qt (10.7 L) reference capacity",
+          "notes": "Do NOT substitute non-WS ATF; drain-and-fill takes less than full dry capacity (OM35A60U p. 488)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Manual Transmission (RA61F)",
+          "value": "API GL-4 or GL-5 SAE 75W-90 — 1.9 qt (1.8 L)",
+          "notes": "OM35A60U p. 489",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Transfer Case (4WD)",
+          "value": "Toyota Genuine Transfer Gear Oil LF SAE 75W — 1.1 qt (1.0 L) A/T; 1.5 qt (1.4 L) M/T",
+          "notes": "OM35A60U p. 489",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Front Differential (4WD)",
+          "value": "Toyota Genuine Differential Gear Oil LT 75W-85 GL-5 — 1.64 qt (1.55 L) A/T; 1.48 qt (1.40 L) M/T",
+          "notes": "OM35A60U p. 488",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Rear Differential",
+          "value": "Toyota Genuine Differential Gear Oil LT 75W-85 GL-5 — 2.59 qt (2.45 L) w/ diff lock; 2.64 qt (2.50 L) w/o lock",
+          "notes": "OM35A60U p. 488",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Brake & Clutch Fluid",
+          "value": "SAE J1703 or FMVSS No. 116 DOT 3 — capacity: verify in FSM",
+          "notes": "Fluid spec from OM35A60U pp. 489–490; total system volume not published in Owner's Manual",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Power Steering Fluid",
+          "value": "ATF DEXRON II or III — capacity: verify in FSM",
+          "notes": "Fluid spec from OM35A60U p. 491; total system volume not published in Owner's Manual",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Propeller Shaft Grease (4WD)",
+          "value": "Spiders: NLGI No. 2 lithium base; Slide yoke: NLGI No. 2 MoS2 lithium base (or lithium base)",
+          "notes": "OM35A60U p. 490",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        }
+      ]
+    },
+    "torque_specs": {
+      "title": "Common Torque Specs",
+      "items": [
+        {
+          "label": "Wheel Lug Nuts",
+          "value": "83 ft·lbf (113 N·m, 11.5 kgf·m)",
+          "notes": "Official 2012 FJ Cruiser Owner's Manual, p. 491",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Spark Plugs to Cylinder Head (1GR-FE)",
+          "value": "15 ft·lbf (20 N·m)",
+          "notes": "Cross-verified via TorkSpec and ToyotaSpace 1GR-FE service spec",
+          "source": "https://toyotaspace.com/torque/1gr-fe-spark-plug-x-cylinder-head-sub-assembly-torque-reference/"
+        },
+        {
+          "label": "Engine Oil Pan Drain Plug (1GR-FE)",
+          "value": "30 ft·lbf (40–41 N·m)",
+          "notes": "Cross-verified via TorkSpec (41 N·m / 30 ft-lb) and TightTorque 2010+ 1GR-FE (40 N·m / 30 ft-lb); replace crush washer",
+          "source": "https://torkspec.com/torkspecme.aspx?KI=42-4.0L-241ci-V6-1GRFE"
+        },
+        {
+          "label": "Oil Filter Housing / Bracket (2010+ 1GR-FE cartridge)",
+          "value": "18 ft·lbf (25 N·m) — verify in FSM for 2012 FJ",
+          "notes": "From 2010+ 1GR-FE 4Runner TightTorque listing; confirm cartridge housing spec in 2012 FJ FSM",
+          "source": "https://tighttorque.com/cars/toyota/4runner/oil-drain-plug-torque"
+        },
+        {
+          "label": "Drive Belt Tensioner Mounting Bolts (1GR-FE)",
+          "value": "27 ft·lbf (37 N·m)",
+          "notes": "1GR-FE 2002–2016 spec",
+          "source": "https://torkspec.com/torkspecme.aspx?KI=42-4.0L-241ci-V6-1GRFE"
+        },
+        {
+          "label": "A750F Drain / Overflow / Refill Plugs",
+          "value": "verify in FSM",
+          "notes": "2007 FJ Cruiser RM0240U reference (HER-Keller/fj-frame-swap) lists 21 / 15 / 29 ft·lbf (28 / 20 / 39 N·m); verify for 2012 in Toyota TIS",
+          "source": "https://github.com/HER-Keller/fj-frame-swap/blob/main/data.js"
+        },
+        {
+          "label": "Front & Rear Differential Drain / Fill Plugs",
+          "value": "verify in FSM",
+          "notes": "Not published in 2012 Owner's Manual; confirm in Toyota TIS",
+          "source": "https://techinfo.toyota.com/"
+        },
+        {
+          "label": "Transfer Case Drain / Fill Plugs",
+          "value": "verify in FSM",
+          "notes": "Not published in 2012 Owner's Manual; confirm in Toyota TIS",
+          "source": "https://techinfo.toyota.com/"
+        }
+      ]
+    },
+    "spark_plugs": {
+      "title": "Spark Plugs",
+      "items": [
+        {
+          "label": "OEM Part Number",
+          "value": "DENSO SK20HR11 (iridium-tipped)",
+          "notes": "Use only iridium-tipped spark plugs; OM35A60U p. 487",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Electrode Gap",
+          "value": "0.043 in. (1.1 mm) — DO NOT adjust gap",
+          "notes": "Pre-gapped iridium tip; adjusting can damage tip coating (OM35A60U p. 487)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Tightening Torque",
+          "value": "15 ft·lbf (20 N·m)",
+          "notes": "Cross-verified via ToyotaSpace and TorkSpec",
+          "source": "https://toyotaspace.com/torque/1gr-fe-spark-plug-x-cylinder-head-sub-assembly-torque-reference/"
+        },
+        {
+          "label": "Replacement Interval",
+          "value": "120,000 miles / 12 years",
+          "notes": "US long-term maintenance interval; verify in 2012 Warranty & Maintenance Guide",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        }
+      ]
+    },
+    "tires_wheels": {
+      "title": "Tires & Wheels",
+      "items": [
+        {
+          "label": "Standard Tire Size",
+          "value": "P265/70R17 113S",
+          "notes": "OM35A60U p. 491",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Wheel Size",
+          "value": "17 x 7 1/2J",
+          "notes": "OM35A60U p. 491",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Cold Tire Inflation Pressure",
+          "value": "32 psi (220 kPa, 2.2 bar) — Front, Rear, and Spare",
+          "notes": "Check when tires are cold; also verify door jamb placard (see NHTSA recall 14V475000 for dealer accessory wheels); OM35A60U p. 491",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Wheel Lug Nut Torque",
+          "value": "83 ft·lbf (113 N·m, 11.5 kgf·m)",
+          "notes": "OM35A60U p. 491",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        }
+      ]
+    },
+    "maintenance_schedule": {
+      "title": "Maintenance Schedule",
+      "items": [
+        {
+          "label": "Every 5,000 miles / 6 months",
+          "value": "Minor inspection, tire rotation, fluid/brake/wiper checks; oil & filter if severe driving",
+          "notes": "U.S. maintenance reminder flashes at 4,500 mi and stays on at 5,000 mi (OM35A60U p. 453). Severe = dirt/dusty roads, towing, short cold trips, heavy idling.",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        },
+        {
+          "label": "Every 10,000 miles / 12 months",
+          "value": "Replace engine oil (SAE 0W-20) and oil filter (normal service); reset reminder",
+          "notes": "Verify against 2012 Warranty & Maintenance Guide",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        },
+        {
+          "label": "Every 15,000 miles / 18 months",
+          "value": "Lubricate 4WD propeller shaft spiders/slide yoke & re-torque shaft bolts; inspect ball joints, boots, steering, brakes",
+          "notes": "NLGI No. 2 lithium / MoS2 grease per OM35A60U p. 490",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        },
+        {
+          "label": "Every 30,000 miles / 36 months",
+          "value": "Replace engine air filter & cabin air filter; inspect 4WD differentials, transfer case, fuel system",
+          "notes": "Clean/inspect cyclone pre-air cleaner regularly on dusty trails",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        },
+        {
+          "label": "Every 60,000 miles / 6 years",
+          "value": "First drive belt inspection (every 15,000 mi thereafter); replace ATF WS if severe use (towing/heavy load)",
+          "notes": "Verify differential/transfer case severe intervals in FSM/WMG",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        },
+        {
+          "label": "Every 100,000 miles / 10 years",
+          "value": "First engine coolant replacement (Toyota SLLC)",
+          "notes": "Verify subsequent coolant interval (typically 50,000 mi / 5 yr) in 2012 WMG",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        },
+        {
+          "label": "Every 120,000 miles / 12 years",
+          "value": "Replace iridium spark plugs (DENSO SK20HR11)",
+          "notes": "Spark plug spec from OM35A60U p. 487",
+          "source": "https://maintenanceschedule.com/toyota-fj-cruiser-service/"
+        }
+      ]
+    },
+    "firing_order": {
+      "title": "Firing Order & Cylinder Numbering",
+      "items": [
+        {
+          "label": "Firing Order",
+          "value": "1 - 2 - 3 - 4 - 5 - 6",
+          "notes": "1GR-FE 4.0L V6 longitudinal mounting",
+          "source": "https://www.backyardmechanic.org/toyota-4-0l-1gr-fe-v6-engine-firing-order-cylinder-location-bank-1-and-bank-2/"
+        },
+        {
+          "label": "Bank 1 (Passenger Side / RH, USA)",
+          "value": "Cylinders 1 (front), 3 (middle), 5 (firewall)",
+          "notes": "Bank 1 is always the bank containing Cylinder 1",
+          "source": "https://www.backyardmechanic.org/toyota-4-0l-1gr-fe-v6-engine-firing-order-cylinder-location-bank-1-and-bank-2/"
+        },
+        {
+          "label": "Bank 2 (Driver Side / LH, USA)",
+          "value": "Cylinders 2 (front), 4 (middle), 6 (firewall)",
+          "notes": "Opposite Bank 1, front-to-firewall order 2-4-6",
+          "source": "https://www.backyardmechanic.org/toyota-4-0l-1gr-fe-v6-engine-firing-order-cylinder-location-bank-1-and-bank-2/"
+        },
+        {
+          "label": "Ignition System",
+          "value": "Coil-on-plug (COP) direct ignition, 6 individual coils",
+          "notes": "Swap coils between cylinders to diagnose P0301–P0306 misfires",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        }
+      ]
+    },
+    "fuses_relays": {
+      "title": "Fuses & Relays",
+      "items": [
+        {
+          "label": "Engine Bay #10 — OBD (7.5 A)",
+          "value": "On-board diagnosis (OBD-II DLC) power",
+          "notes": "Check first if OBD-II scanner will not power up (OM35A60U p. 420)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #29 — EFI (20 A)",
+          "value": "EFI NO.2, sequential multiport fuel injection system",
+          "notes": "OM35A60U p. 421",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #15 — EFI NO.2 (10 A)",
+          "value": "Sequential multiport fuel injection system",
+          "notes": "OM35A60U p. 420",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #16 — INJ (10 A)",
+          "value": "Fuel injectors / sequential multiport fuel injection",
+          "notes": "OM35A60U p. 420",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #28 — ETCS (10 A)",
+          "value": "Electronic throttle control system, MFI/SFI",
+          "notes": "Check if limp mode / no throttle response (OM35A60U p. 421)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #26 — A/F HEATER (15 A)",
+          "value": "Air-fuel ratio / O2 sensor heaters",
+          "notes": "Check for P0031 / P0051 / P0135 / P0155 (OM35A60U p. 421)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #22 — ECU-B (10 A)",
+          "value": "A/C, multiplex communication, SRS, occupant classification",
+          "notes": "OM35A60U p. 421",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #23 — ALT-S (7.5 A)",
+          "value": "Charging system voltage sense",
+          "notes": "OM35A60U p. 421",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #6 — STOP (10 A)",
+          "value": "Stop lights, ABS/TRAC/A-TRAC/VSC, MFI/SFI, shift lock",
+          "notes": "Blown STOP fuse can prevent shifting out of Park (OM35A60U p. 420)",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #35/#38/#40 — AM1 (50 A), AM2 (30 A), ALT (120 A)",
+          "value": "Main ignition, starting/IGN/GAUGE, and main alternator feeds",
+          "notes": "OM35A60U p. 422",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Engine Bay #37/#39 — ABS MTR (40 A), ABS SOL (30 A)",
+          "value": "ABS, VSC, TRAC, A-TRAC, AUTO LSD",
+          "notes": "OM35A60U p. 422",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Under Instrument Panel #1 — IGN (10 A)",
+          "value": "MFI/SFI, ABS/VSC/TRAC/A-TRAC, SRS",
+          "notes": "OM35A60U p. 423",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Under Instrument Panel #2 — GAUGE (7.5 A)",
+          "value": "Instrument cluster meters and gauges",
+          "notes": "OM35A60U p. 423",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Under Instrument Panel #4 — 4WD/DIFF (20 A)",
+          "value": "Four-wheel drive system, rear differential lock",
+          "notes": "OM35A60U p. 423",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Under Instrument Panel #7/#8/#9 — ECU-IG (10 A), IG1 (15 A), STA (7.5 A)",
+          "value": "ABS/VSC/cruise/TPMS/shift lock, charging/diff lock, starter signal",
+          "notes": "OM35A60U p. 424",
+          "source": "https://assets.sia.toyota.com/publications/en/om-s/OM35A60U/pdf/OM35A60U.pdf"
+        },
+        {
+          "label": "Relay Pinouts & Internal Testing",
+          "value": "verify in FSM",
+          "notes": "Relay terminal pinouts and coil resistance specs are in Toyota TIS wiring diagrams",
+          "source": "https://techinfo.toyota.com/"
+        }
+      ]
+    },
+    "sensor_locations": {
+      "title": "Sensor Locations & OBDb Signal Names",
+      "items": [
+        {
+          "label": "MAF & IAT Sensor (OBDb: FJ_MAF_7E0, FJ_IAT_21)",
+          "value": "Mounted in intake air duct immediately downstream of air cleaner box",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0) signal names; combined hot-wire MAF + IAT thermistor",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "Throttle Body & TPS (OBDb: FJ_THROTTLE_SENSOR_POSITION, FJ_THROTTLE_SENSOR_VOLT / _2_VOLT)",
+          "value": "Front of intake manifold (electronic throttle control system, ETCS-i)",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0); dual redundant TPS Hall sensors",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "Accelerator Pedal Position Sensor (OBDb: FJ_ACCEL_SENS_1_VOLT, FJ_ACCEL_SENS_2_VOLT)",
+          "value": "Integrated into accelerator pedal assembly inside driver footwell",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0)",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "Engine Coolant Temperature Sensor (OBDb: FJ_COOLANT_TEMP_7E0, FJ_ECT_7C0)",
+          "value": "Rear coolant outlet passage at back of engine block — verify exact access in FSM",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0)",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "Air-Fuel Ratio (B1S1/B2S1) & O2 Sensors (B1S2/B2S2) (OBDb: FJ_AF_LAMBDA_B1S1, FJ_O2S_B1S2)",
+          "value": "Upstream (pre-cat) and downstream (post-cat) on Bank 1 (RH/passenger) and Bank 2 (LH/driver) exhaust",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0); Bank 1 = passenger side, Bank 2 = driver side",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "Knock Sensors Bank 1 & 2 (OBDb: FJ_KNOCK_FEEDBACK_7E0, FJ_KNOCK_CORRECT_LEARN)",
+          "value": "Inside cylinder block V-valley underneath the intake manifold",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0); verify exact removal procedure in FSM",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "CKP & Dual VVT-i CMP Sensors / OCVs (OBDb: FJ_ENGINE_SPEED_7E0, FJ_VARIABLE_VLV_TIM_OIL_1)",
+          "value": "Front timing cover / cylinder heads (4 VVT-i oil control valves on Dual VVT-i 1GR-FE) — verify exact locations in FSM",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0)",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "A750F ATF Temp, Gear & Lock-up Sensors (OBDb: FJ_ATF_PAN_T, FJ_ATF_TQC_T, FJ_GEAR, FJ_TQC_LOCKUP, FJ_TRANS_OUT_RPM)",
+          "value": "Internal A750F transmission valve body harness (ATF temps) and transmission housing (output speed / PNP shift switch)",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0); verify connector pinouts in FSM",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        },
+        {
+          "label": "ABS Wheel Speed, Yaw Rate & Steering Angle (OBDb: FJ_TIRE_*_SPD, FJ_YAW_RATE, FJ_STEER_ANGLE)",
+          "value": "Each wheel hub (4 WSS), center floor/console (yaw rate), steering column (steering angle)",
+          "notes": "OBDb/Toyota-FJ-Cruiser (CC BY-SA 4.0); after battery disconnect or alignment, zero-point calibration may be needed (C1210)",
+          "source": "https://github.com/OBDb/Toyota-FJ-Cruiser/blob/main/signalsets/v3/default.json"
+        }
+      ]
+    },
+    "dtcs": {
+      "title": "FJ Cruiser Common DTCs",
+      "items": [
+        {
+          "code": "P0171",
+          "meaning": "System Too Lean (Bank 1 — Passenger Side)",
+          "likely_causes": [
+            "Dirty MAF sensor (very common on dusty trails)",
+            "Cracked intake hose or PCV vacuum leak",
+            "Exhaust leak ahead of B1S1 A/F sensor",
+            "Weak fuel pump or dirty Bank 1 injector"
+          ],
+          "checks": [
+            "Compare Bank 1 vs Bank 2 LTFT/STFT (both high = MAF or common vacuum leak; Bank 1 only = Bank 1 intake/exhaust leak)",
+            "Clean MAF sensor and inspect intake/cyclone pre-cleaner",
+            "Check exhaust manifold gasket on passenger side"
+          ],
+          "source": "https://www.obd-codes.com/p0171"
+        },
+        {
+          "code": "P0174",
+          "meaning": "System Too Lean (Bank 2 — Driver Side)",
+          "likely_causes": [
+            "Dirty MAF sensor",
+            "Vacuum leak on intake or Bank 2",
+            "Exhaust leak upstream of B2S1 A/F sensor"
+          ],
+          "checks": [
+            "Compare Bank 1 and Bank 2 fuel trims at idle vs 2500 RPM",
+            "Clean MAF sensor and inspect intake boots",
+            "Inspect driver-side exhaust manifold for leaks"
+          ],
+          "source": "https://www.obd-codes.com/p0174"
+        },
+        {
+          "code": "P0456",
+          "meaning": "EVAP System Leak Detected (Very Small Leak)",
+          "likely_causes": [
+            "Worn or loose fuel cap gasket (most frequent FJ cause)",
+            "Cracked EVAP hose near rear charcoal canister",
+            "Seeping purge/vent valve"
+          ],
+          "checks": [
+            "Inspect fuel cap rubber gasket and tighten until click; replace with OEM Toyota cap if hardened",
+            "Inspect charcoal canister hoses under rear of vehicle for trail damage",
+            "Smoke-test EVAP system if code returns"
+          ],
+          "source": "https://www.obd-codes.com/p0456"
+        },
+        {
+          "code": "P0455",
+          "meaning": "EVAP System Leak Detected (Gross Leak)",
+          "likely_causes": [
+            "Fuel cap left loose or damaged",
+            "Split/disconnected EVAP hose from off-road debris",
+            "Cracked charcoal canister"
+          ],
+          "checks": [
+            "Check fuel cap first",
+            "Inspect charcoal canister and EVAP lines under rear floor",
+            "Smoke-test EVAP system"
+          ],
+          "source": "https://www.obd-codes.com/p0455"
+        },
+        {
+          "code": "P0420",
+          "meaning": "Catalyst System Efficiency Below Threshold (Bank 1 — Passenger Side)",
+          "likely_causes": [
+            "Degraded Bank 1 catalytic converter",
+            "Exhaust flange gasket leak",
+            "Faulty downstream B1S2 O2 sensor"
+          ],
+          "checks": [
+            "Fix any misfire or P0171/P0174 lean codes first",
+            "Inspect exhaust gaskets for leaks",
+            "Graph B1S2 O2 voltage at warm steady cruise"
+          ],
+          "source": "https://www.obd-codes.com/p0420"
+        },
+        {
+          "code": "P0430",
+          "meaning": "Catalyst System Efficiency Below Threshold (Bank 2 — Driver Side)",
+          "likely_causes": [
+            "Degraded Bank 2 catalytic converter",
+            "Exhaust flange gasket leak",
+            "Faulty downstream B2S2 O2 sensor"
+          ],
+          "checks": [
+            "Fix any misfire or fuel-trim codes first",
+            "Inspect driver-side exhaust gaskets",
+            "Graph B2S2 O2 voltage at warm steady cruise"
+          ],
+          "source": "https://www.obd-codes.com/p0430"
+        },
+        {
+          "code": "P0016",
+          "meaning": "Crankshaft / Camshaft Position Correlation (Bank 1 Sensor A)",
+          "likely_causes": [
+            "Low or sludged engine oil affecting Dual VVT-i OCV",
+            "Sticking Bank 1 VVT-i oil control valve",
+            "Timing chain stretch (high mileage)"
+          ],
+          "checks": [
+            "Verify SAE 0W-20 oil level and cleanliness immediately",
+            "Inspect/test Bank 1 VVT-i OCV and oil filter screen",
+            "Check mechanical timing alignment if OCV is good"
+          ],
+          "source": "https://www.obd-codes.com/p0016"
+        },
+        {
+          "code": "P0705",
+          "meaning": "Transmission Range Sensor Circuit Malfunction (A750F PNP Switch)",
+          "likely_causes": [
+            "Corroded or water-contaminated park/neutral position (PNP) switch on A750F",
+            "Misadjusted shift linkage",
+            "Damaged harness"
+          ],
+          "checks": [
+            "Check live P/R/N/D shift switch readings",
+            "Inspect PNP switch on side of A750F for mud/water intrusion",
+            "Verify shift cable alignment"
+          ],
+          "source": "https://www.obd-codes.com/p0705"
+        },
+        {
+          "code": "P2714",
+          "meaning": "Pressure Control Solenoid 'D' Performance / Stuck Off (A750F)",
+          "likely_causes": [
+            "Low or degraded ATF WS fluid",
+            "Sticking SLT/SL4 solenoid in A750F valve body",
+            "Internal transmission clutch wear"
+          ],
+          "checks": [
+            "Verify ATF WS fluid level at proper check temperature and inspect fluid color/odor",
+            "Check external A750F connector",
+            "Test solenoid resistance and line pressure per Toyota TIS"
+          ],
+          "source": "https://www.obd-codes.com/p2714"
+        },
+        {
+          "code": "C1201",
+          "meaning": "Engine Control System Malfunction (ABS/VSC/TRAC companion code)",
+          "likely_causes": [
+            "Triggered automatically by Toyota Skid Control ECU whenever an ECM powertrain DTC (P-code) sets"
+          ],
+          "checks": [
+            "Read and repair all engine ECM P-codes first; C1201 clears once the underlying ECM fault is resolved"
+          ],
+          "source": "https://techinfo.toyota.com/"
+        },
+        {
+          "code": "C1210",
+          "meaning": "Zero Point Calibration of Yaw Rate Sensor Undone",
+          "likely_causes": [
+            "Battery disconnected or ABS/VSC memory cleared",
+            "Front wheel alignment or suspension lift work"
+          ],
+          "checks": [
+            "Perform VSC yaw rate / deceleration sensor zero-point calibration on level ground with wheels straight, A/T in P (or M/T in N), parking brake set; verify exact procedure in Toyota TIS"
+          ],
+          "source": "https://github.com/HER-Keller/fj-frame-swap/blob/main/data.js"
+        }
+      ]
+    },
+    "recalls_tsbs": {
+      "title": "Recalls & TSBs (NHTSA)",
+      "items": [
+        {
+          "campaign": "14V475000",
+          "date": "04/08/2014",
+          "component": "EQUIPMENT:OTHER:LABELS",
+          "summary": "Certain 2008–2014 FJ Cruiser and Tacoma vehicles with dealer/Toyota-installed accessory wheels and tires may list incorrect spare tire size and/or cold tire inflation pressure on the tire placard (FMVSS No. 110).",
+          "consequence": "Inflating the spare tire to an incorrect pressure could lead to tire failure while driving.",
+          "remedy": "Toyota provides corrected overlay stickers for the tire placard via mail or dealer installation. Contact Toyota at 1-800-331-4331.",
+          "source": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=TOYOTA&model=FJ%20CRUISER&modelYear=2012"
+        },
+        {
+          "campaign": "13V163000",
+          "date": "25/04/2013",
+          "component": "EXTERIOR LIGHTING",
+          "summary": "Certain 2007–2013 FJ Cruiser vehicles equipped with Toyota Auxiliary Driving Lamp Kits mounted to the front bumper have 55 W bulbs that, combined with upper beam headlamps, exceed FMVSS No. 108 maximum light output.",
+          "consequence": "Excessive light intensity could cause increased glare for oncoming traffic.",
+          "remedy": "Dealers replace the 55 W bulbs with 35 W bulbs free of charge.",
+          "source": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=TOYOTA&model=FJ%20CRUISER&modelYear=2012"
+        },
+        {
+          "campaign": "13V098000",
+          "date": "15/03/2013",
+          "component": "SEAT BELTS:FRONT:ANCHORAGE",
+          "summary": "2007–2013 FJ Cruiser front seat belt retractors are mounted in the rear access door panels; insufficient panel strength can allow cracks to form if access doors are repeatedly and forcefully closed.",
+          "consequence": "Cracks around the lower retractor anchor could allow the seat belt retractor to detach in a crash.",
+          "remedy": "Toyota dealer reinforcement/repair of the rear access door panel retractor mounting area free of charge.",
+          "source": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=TOYOTA&model=FJ%20CRUISER&modelYear=2012"
+        },
+        {
+          "campaign": "12E046000",
+          "date": "17/10/2012",
+          "component": "EQUIPMENT (TRD Brake Kits)",
+          "summary": "Optional TRD front brake kits (P/N PTR09-35070 and PTR09-35100) for 2007–2012 FJ Cruiser have minimal clearance between the caliper outer brake tube and TRD 16-inch 6-spoke alloy wheels if balance weights are mislocated.",
+          "consequence": "Brake tube interference with wheel weights could cause brake fluid leakage and loss of front braking.",
+          "remedy": "Dealers replace the brake caliper outer brake tube with a redesigned part and adjust wheel balance weights free of charge.",
+          "source": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=TOYOTA&model=FJ%20CRUISER&modelYear=2012"
+        },
+        {
+          "campaign": "13V123000",
+          "date": "09/04/2013",
+          "component": "EQUIPMENT:OTHER:LABELS (Southeast Toyota)",
+          "summary": "Southeast Toyota sold certain 2010–2013 FJ Cruiser (and other Toyota) vehicles with load-carrying capacity modification labels outside 1% accuracy (FMVSS No. 110).",
+          "consequence": "Inaccurate weight labels could lead to overloading the vehicle and tires.",
+          "remedy": "Southeast Toyota provides a corrected label with installation instructions (1-800-301-6859).",
+          "source": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=TOYOTA&model=FJ%20CRUISER&modelYear=2012"
+        },
+        {
+          "campaign": "TSBs / Manufacturer Communications",
+          "date": "Live lookup",
+          "component": "NHTSA & Toyota TIS",
+          "summary": "For current Technical Service Bulletins (TSBs) and Manufacturer Communications for the 2012 Toyota FJ Cruiser, check the NHTSA portal or Toyota TIS by VIN.",
+          "consequence": "TSBs cover non-safety factory updates, updated parts, and diagnostic procedures.",
+          "remedy": "Open NHTSA Manufacturer Communications page or Toyota TIS (techinfo.toyota.com).",
+          "source": "https://www.nhtsa.gov/vehicle/2012/TOYOTA/FJ%252520CRUISER/SUV/4WD#manufacturerCommunications"
+        }
+      ]
+    }
+  }
+}
