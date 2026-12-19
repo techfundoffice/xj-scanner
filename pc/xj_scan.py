@@ -25,6 +25,17 @@ from fj_obd import (
 )
 from trx_obd import SGW_LONG, SGW_SHORT, TRX_BY_PID, TRX_PARAMS, open_link as open_trx
 from xj_protocol import ACTUATOR_TESTS, PARAMS, PARAMS_BY_PID, Link, LinkError, describe_code, hexs
+from pro_obd import (
+    LiveStats,
+    SessionPlayer,
+    SessionRecorder,
+    presets_for_vehicle,
+    read_freeze_frame,
+    read_im_readiness,
+    read_mode06,
+    run_health_check,
+)
+from pro_report import export_health_report
 
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 
@@ -216,11 +227,12 @@ class Worker(threading.Thread):
             self.events.put(("live", self.live))
         elif cmd == "log":
             if arg and self.log is None:
-                self.log = CsvLog(self.pids, self.by_pid, self.vehicle if self.vehicle in ("trx", "fj") else "xj")
-                self.info(f"Logging to {self.log.path}")
+                os.makedirs(LOG_DIR, exist_ok=True)
+                self.log = SessionRecorder(self.vehicle if self.vehicle in ("trx", "fj") else "xj", self.pids, self.by_pid, out_dir=LOG_DIR)
+                self.info(f"Recording session to {self.log.jsonl_path} and {self.log.csv_path}")
             elif not arg and self.log is not None:
                 self.log.close()
-                self.info(f"Saved log {self.log.path}")
+                self.info(f"Saved session ({self.log.frame_count} frames): {self.log.jsonl_path}")
                 self.log = None
             self.events.put(("logging", self.log is not None))
         elif cmd == "show_raw":
@@ -254,6 +266,22 @@ class Worker(threading.Thread):
                 self.info(self.link.raw_request(arg))
             else:
                 self.info(f"Sent {hexs(arg)}  ->  received {hexs(self.link.raw_send(arg)) or 'nothing'}")
+        elif cmd == "health_check":
+            self.info("Running Auto Health Check (Mode 09, DTCs, Readiness, Freeze Frame, Mode 06)...")
+            rep = run_health_check(self.link, self.vehicle, live_stats=arg)
+            self.events.put(("health_check", rep))
+        elif cmd == "readiness":
+            rd = read_im_readiness(self.link, self.vehicle)
+            self.events.put(("readiness", rd))
+            self.info("I/M Readiness updated.")
+        elif cmd == "freeze_frame":
+            ff = read_freeze_frame(self.link, self.vehicle)
+            self.events.put(("freeze_frame", ff))
+            self.info("Freeze Frame updated.")
+        elif cmd == "mode06":
+            m6 = read_mode06(self.link, self.vehicle)
+            self.events.put(("mode06", m6))
+            self.info(f"Mode 06 updated ({len(m6.get('tests', []))} tests).")
 
     def disconnect(self):
         self.live = False
@@ -288,7 +316,8 @@ class Worker(threading.Thread):
 
 def run_gui(initial_vehicle="xj"):
     import tkinter as tk
-    from tkinter import messagebox, ttk
+    from tkinter import filedialog, messagebox, ttk
+    from pro_ui import ProTabsController, pick_mono_font
 
     try:
         from serial.tools import list_ports
@@ -297,7 +326,7 @@ def run_gui(initial_vehicle="xj"):
 
     root = tk.Tk()
     root.title("XJ Scan - 1991-95 Jeep engine data")
-    root.geometry("1000x700")
+    root.geometry("1120x780")
     events = queue.Queue()
     worker = Worker(events)
     worker.start()
@@ -373,10 +402,18 @@ def run_gui(initial_vehicle="xj"):
     # middle: parameter picks on the left, live values on the right.
     # The list is taller than the default window, so it scrolls. Otherwise it
     # pushes the console (fault codes, connection messages) out of sight.
-    mid = ttk.Frame(root, padding=6)
-    mid.pack(fill="both", expand=True)
+    nb = ttk.Notebook(root)
+    nb.pack(fill="both", expand=True, padx=6, pady=(4, 4))
+    mid = ttk.Frame(nb, padding=6)
+    nb.add(mid, text="Live Data")
     picks_wrap = ttk.Frame(mid)
     picks_wrap.pack(side="left", fill="y")
+    preset_row = ttk.Frame(picks_wrap)
+    preset_row.pack(fill="x", pady=(0, 4))
+    ttk.Label(preset_row, text="Preset").pack(side="left")
+    preset_var = tk.StringVar(value="Default")
+    preset_box = ttk.Combobox(preset_row, textvariable=preset_var, width=18, state="readonly")
+    preset_box.pack(side="left", padx=4)
     picks_canvas = tk.Canvas(picks_wrap, width=300, highlightthickness=0,
                              background=style.lookup("TFrame", "background"))
     picks_scroll = ttk.Scrollbar(picks_wrap, orient="vertical", command=picks_canvas.yview)
@@ -434,13 +471,19 @@ def run_gui(initial_vehicle="xj"):
 
     right = ttk.Frame(mid)
     right.pack(side="left", fill="both", expand=True, padx=(8, 0))
-    table = ttk.Treeview(right, columns=("value", "unit"), style="Big.Treeview")
+    table = ttk.Treeview(right, columns=("value", "min", "max", "avg", "unit"), style="Big.Treeview")
     table.heading("#0", text="Parameter")
     table.heading("value", text="Value")
+    table.heading("min", text="Min")
+    table.heading("max", text="Max")
+    table.heading("avg", text="Avg")
     table.heading("unit", text="Unit")
-    table.column("#0", width=360)
-    table.column("value", width=230, anchor="e")
-    table.column("unit", width=70)
+    table.column("#0", width=280)
+    table.column("value", width=105, anchor="e")
+    table.column("min", width=85, anchor="e")
+    table.column("max", width=85, anchor="e")
+    table.column("avg", width=85, anchor="e")
+    table.column("unit", width=65)
     table.pack(fill="both", expand=True)
     rate_var = tk.StringVar(value="Not connected")
     ttk.Label(right, textvariable=rate_var).pack(anchor="w")
@@ -449,8 +492,14 @@ def run_gui(initial_vehicle="xj"):
     buttons.pack(fill="x", pady=4)
     live_btn = ttk.Button(buttons, text="Start live data", state="disabled")
     live_btn.pack(side="left")
-    log_btn = ttk.Button(buttons, text="Start logging", state="disabled")
+    pause_btn = ttk.Button(buttons, text="Pause", state="disabled")
+    pause_btn.pack(side="left", padx=4)
+    reset_stats_btn = ttk.Button(buttons, text="Reset Min/Max")
+    reset_stats_btn.pack(side="left", padx=2)
+    log_btn = ttk.Button(buttons, text="Record session", state="disabled")
     log_btn.pack(side="left", padx=4)
+    load_log_btn = ttk.Button(buttons, text="Play log...")
+    load_log_btn.pack(side="left", padx=2)
     codes_btn = ttk.Button(buttons, text="Read fault codes", state="disabled",
                            command=lambda: worker.commands.put(("codes", None)))
     codes_btn.pack(side="left", padx=4)
@@ -485,8 +534,23 @@ def run_gui(initial_vehicle="xj"):
     ttk.Checkbutton(raw_row, text="Show all traffic in the console", variable=show_raw_var,
                     command=lambda: worker.commands.put(("show_raw", show_raw_var.get()))).pack(side="left", padx=8)
 
-    # console
-    console = tk.Text(root, height=10, font=("Consolas", 10))
+    # playback bar (shown when a recorded .jsonl log is loaded)
+    pb_bar = ttk.Frame(right)
+    pb_prev_btn = ttk.Button(pb_bar, text="< Prev", width=7)
+    pb_prev_btn.pack(side="left")
+    pb_play_btn = ttk.Button(pb_bar, text="Play", width=7)
+    pb_play_btn.pack(side="left", padx=2)
+    pb_next_btn = ttk.Button(pb_bar, text="Next >", width=7)
+    pb_next_btn.pack(side="left", padx=2)
+    pb_scale = ttk.Scale(pb_bar, from_=0, to=0, orient="horizontal")
+    pb_scale.pack(side="left", fill="x", expand=True, padx=6)
+    pb_lbl_var = tk.StringVar(value="")
+    ttk.Label(pb_bar, textvariable=pb_lbl_var, width=22).pack(side="left")
+    pb_exit_btn = ttk.Button(pb_bar, text="Close Log")
+    pb_exit_btn.pack(side="left", padx=2)
+
+    # console (pick an installed monospace font so Linux never falls back to wide-spaced font)
+    console = tk.Text(root, height=8, font=pick_mono_font())
     console.pack(fill="x", padx=6, pady=(0, 6))
 
     def say(text):
@@ -495,7 +559,18 @@ def run_gui(initial_vehicle="xj"):
         if int(console.index("end-1c").split(".")[0]) > 2000:
             console.delete("1.0", "500.0")
 
-    state = {"connected": False, "live": False, "logging": False}
+    state = {"connected": False, "live": False, "logging": False, "paused": False}
+    live_stats = LiveStats()
+    pb_state = {"player": None, "index": 0, "playing": False, "after_id": None}
+
+    def _fmt_stat(v):
+        if v is None:
+            return "-"
+        return f"{v:.1f}" if abs(v) < 1000 else f"{v:.0f}"
+
+    pro_tabs = ProTabsController(
+        nb, root, worker, state, current_vehicle, say, get_live_stats=lambda: live_stats
+    )
 
     def selected_pids():
         return [p.pid for p in param_list() if pick_vars.get(p.pid) and pick_vars[p.pid].get()]
@@ -509,7 +584,13 @@ def run_gui(initial_vehicle="xj"):
         table.delete(*table.get_children())
         for pid in pids:
             p = by_pid[pid]
-            table.insert("", "end", iid=str(pid), text=p.name, values=("-", p.unit))
+            st = live_stats.get(pid)
+            if st:
+                table.insert("", "end", iid=str(pid), text=p.name, values=(
+                    st["current"], _fmt_stat(st["min"]), _fmt_stat(st["max"]), _fmt_stat(st["avg"]), p.unit
+                ))
+            else:
+                table.insert("", "end", iid=str(pid), text=p.name, values=("-", "-", "-", "-", p.unit))
 
     def apply_vehicle(*_args):
         vid = current_vehicle()
@@ -535,6 +616,11 @@ def run_gui(initial_vehicle="xj"):
                 sci_frame.pack(side="left", before=connect_btn)
             root.title("XJ Scan - 1991-95 Jeep engine data")
             raw_var.set("14 0A")
+        live_stats.reset()
+        pro_tabs.clear_views()
+        presets = presets_for_vehicle(vid)
+        preset_box["values"] = list(presets.keys())
+        preset_var.set("Default")
         refresh_ports()
         rebuild_picks()
         if vid == "trx":
@@ -563,6 +649,110 @@ def run_gui(initial_vehicle="xj"):
     def on_log():
         worker.commands.put(("log", not state["logging"]))
 
+    def on_preset(_event=None):
+        presets = presets_for_vehicle(current_vehicle())
+        chosen = set(presets.get(preset_var.get(), []))
+        for pid, var in pick_vars.items():
+            var.set(pid in chosen)
+        send_pids()
+
+    def on_pause():
+        state["paused"] = not state["paused"]
+        pause_btn["text"] = "Resume" if state["paused"] else "Pause"
+        say("Live display paused." if state["paused"] else "Live display resumed.")
+
+    def on_reset_stats():
+        live_stats.reset()
+        send_pids()
+        say("Min/Max/Avg statistics reset.")
+
+    def _show_pb_frame(idx):
+        pl = pb_state["player"]
+        if not pl or len(pl) == 0:
+            return
+        idx = max(0, min(idx, len(pl) - 1))
+        pb_state["index"] = idx
+        pb_scale.set(idx)
+        fr = pl.frame(idx)
+        pb_lbl_var.set(f"Frame {idx + 1}/{len(pl)} ({fr['elapsed_s']:.1f}s)")
+        vals = fr.get("values", {})
+        for info in pl.pids:
+            k = info["key"]
+            if k in vals:
+                st = live_stats.update(k, vals[k])
+                if table.exists(k):
+                    table.set(k, "value", vals[k])
+                    table.set(k, "min", _fmt_stat(st["min"]))
+                    table.set(k, "max", _fmt_stat(st["max"]))
+                    table.set(k, "avg", _fmt_stat(st["avg"]))
+
+    def _pb_tick():
+        if not pb_state["playing"] or not pb_state["player"]:
+            return
+        nxt = pb_state["index"] + 1
+        if nxt >= len(pb_state["player"]):
+            pb_state["playing"] = False
+            pb_play_btn["text"] = "Play"
+            return
+        _show_pb_frame(nxt)
+        pb_state["after_id"] = root.after(250, _pb_tick)
+
+    def on_pb_play():
+        if not pb_state["player"]:
+            return
+        pb_state["playing"] = not pb_state["playing"]
+        pb_play_btn["text"] = "Pause" if pb_state["playing"] else "Play"
+        if pb_state["playing"]:
+            if pb_state["index"] >= len(pb_state["player"]) - 1:
+                pb_state["index"] = -1
+            _pb_tick()
+
+    def on_pb_exit():
+        pb_state["playing"] = False
+        if pb_state["after_id"]:
+            root.after_cancel(pb_state["after_id"])
+            pb_state["after_id"] = None
+        pb_state["player"] = None
+        pb_bar.pack_forget()
+        live_stats.reset()
+        send_pids()
+        say("Closed playback log.")
+
+    def on_load_log():
+        path = filedialog.askopenfilename(
+            title="Open Recorded Session Log (.jsonl)",
+            filetypes=[("Session logs", "*.jsonl"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+        pl = SessionPlayer(path)
+        if len(pl) == 0:
+            messagebox.showinfo("Play Log", "This log file has no recorded frames.")
+            return
+        if state["live"]:
+            worker.commands.put(("live", False))
+        pb_state["player"] = pl
+        pb_state["playing"] = False
+        pb_play_btn["text"] = "Play"
+        live_stats.reset()
+        table.delete(*table.get_children())
+        for info in pl.pids:
+            table.insert("", "end", iid=info["key"], text=info["name"], values=("-", "-", "-", "-", info["unit"]))
+        pb_scale.configure(from_=0, to=max(0, len(pl) - 1), command=lambda v: _show_pb_frame(int(float(v))))
+        if not pb_bar.winfo_ismapped():
+            pb_bar.pack(fill="x", pady=(4, 0))
+        _show_pb_frame(0)
+        say(f"Loaded log {path} ({len(pl)} frames, vehicle={pl.vehicle}).")
+
+    preset_box.bind("<<ComboboxSelected>>", on_preset)
+    pause_btn["command"] = on_pause
+    reset_stats_btn["command"] = on_reset_stats
+    load_log_btn["command"] = on_load_log
+    pb_prev_btn["command"] = lambda: _show_pb_frame(pb_state["index"] - 1)
+    pb_next_btn["command"] = lambda: _show_pb_frame(pb_state["index"] + 1)
+    pb_play_btn["command"] = on_pb_play
+    pb_exit_btn["command"] = on_pb_exit
+
     connect_btn["command"] = on_connect
     live_btn["command"] = on_live
     log_btn["command"] = on_log
@@ -584,24 +774,48 @@ def run_gui(initial_vehicle="xj"):
                 connect_btn["text"] = "Disconnect" if data else "Connect"
                 for b in (live_btn, codes_btn, erase_btn, raw_btn, log_btn):
                     b["state"] = "normal" if data else "disabled"
+                if not data:
+                    state["paused"] = False
+                    pause_btn["text"] = "Pause"
+                    pause_btn["state"] = "disabled"
+                pro_tabs.set_connected(data)
                 rate_var.set("Connected" if data else "Not connected")
             elif kind == "live":
                 state["live"] = data
                 live_btn["text"] = "Stop live data" if data else "Start live data"
+                pause_btn["state"] = "normal" if data else "disabled"
+                if not data:
+                    state["paused"] = False
+                    pause_btn["text"] = "Pause"
             elif kind == "logging":
                 state["logging"] = data
-                log_btn["text"] = "Stop logging" if data else "Start logging"
+                log_btn["text"] = "Stop recording" if data else "Record session"
                 for child in picks.winfo_children():
                     child["state"] = "disabled" if data else "normal"
             elif kind == "values":
                 values, rate, errors = data
                 for pid, v in values.items():
-                    if table.exists(str(pid)):
+                    st = live_stats.update(pid, v)
+                    if not state["paused"] and table.exists(str(pid)):
                         table.set(str(pid), "value", v)
-                rate_var.set(f"{rate:.1f} updates/s" + (f"   ({len(errors)} parameters not answering)" if errors else ""))
+                        table.set(str(pid), "min", _fmt_stat(st["min"]))
+                        table.set(str(pid), "max", _fmt_stat(st["max"]))
+                        table.set(str(pid), "avg", _fmt_stat(st["avg"]))
+                if not state["paused"]:
+                    rate_var.set(f"{rate:.1f} updates/s" + (f"   ({len(errors)} parameters not answering)" if errors else ""))
+                else:
+                    rate_var.set(f"PAUSED ({rate:.1f} updates/s in background)")
                 if errors and time.monotonic() - last_error_shown[0] > 5:
                     last_error_shown[0] = time.monotonic()
                     say("Not answering: " + "; ".join(errors))
+            elif kind == "health_check":
+                pro_tabs.update_health_check(data)
+            elif kind == "readiness":
+                pro_tabs.update_readiness(data)
+            elif kind == "freeze_frame":
+                pro_tabs.update_freeze_frame(data)
+            elif kind == "mode06":
+                pro_tabs.update_mode06(data)
         root.after(50, pump)
 
     def on_close():
@@ -645,7 +859,79 @@ def main():
                     "speed (max 2040) while logging; park only. Use a short --pids list so it's resent often")
     ap.add_argument("--send", metavar="HEX", help="with --cli: send raw bytes (e.g. '1A 02' switch test, "
                     "'15 01 23' read memory) one at a time with echo, print the reply, and exit")
+    ap.add_argument("--health-check", action="store_true",
+                    help="with --cli: run Auto Health Check (Mode 09, DTCs, Readiness, Freeze Frame, Mode 06)")
+    ap.add_argument("--readiness", action="store_true",
+                    help="with --cli: print I/M Readiness monitors (PIDs 01, 41, 21, 31, 4D, 4E)")
+    ap.add_argument("--freeze-frame", action="store_true",
+                    help="with --cli: print Mode 02 Freeze Frame data")
+    ap.add_argument("--mode06", action="store_true",
+                    help="with --cli: print Mode 06 On-Board Monitor test results")
+    ap.add_argument("--export-report", metavar="PATH",
+                    help="with --cli: run Auto Health Check and export HTML, JSON, and CSV reports to PATH")
+    ap.add_argument("--playback", metavar="FILE",
+                    help="play back a recorded .jsonl session log in the terminal and exit")
     args = ap.parse_args()
+
+    if args.playback:
+        pl = SessionPlayer(args.playback)
+        print(f"Playback: {pl.path} (vehicle={pl.vehicle}, frames={len(pl)}, started={pl.started_at})")
+        for idx in range(len(pl)):
+            fr = pl.frame(idx)
+            pairs = ", ".join(f"{k}={v}" for k, v in fr["values"].items())
+            print(f"[{idx + 1:3d}] t={fr['elapsed_s']:6.2f}s  {pairs}")
+        return
+
+    if args.cli and (args.health_check or args.readiness or args.freeze_frame or args.mode06 or args.export_report):
+        if args.vehicle == "trx":
+            link = open_trx(args.cli, args.adapter, print, args.can_clock)
+        elif args.vehicle == "fj":
+            link = open_fj(args.cli, args.adapter, print, args.can_clock)
+        else:
+            link = connect(args.cli, not args.normal_logic, args.byte_order, print)
+        try:
+            if args.health_check or args.export_report:
+                rep = run_health_check(link, args.vehicle)
+                vi = rep["vehicle_info"]
+                print(f"=== Auto Health Check: {vi['vehicle_name']} ===")
+                print(f"Overall: {rep['overall_status']} | MIL: {'ON' if rep['mil_on'] else 'OFF'} | Total DTCs: {rep['total_dtcs']}")
+                print(f"VIN: {vi.get('vin') or 'N/A'} | ECU: {vi.get('ecu_name') or 'N/A'} | CALID: {', '.join(vi.get('calid') or []) or 'N/A'} | CVN: {', '.join(vi.get('cvn') or []) or 'N/A'}")
+                for b in ("stored", "pending", "permanent"):
+                    for item in rep["dtcs"].get(b, []):
+                        print(f"  [{b.upper()}] {item['code']}: {item['description']}")
+                if args.export_report:
+                    written = export_health_report(rep, args.export_report, formats=("html", "json", "csv"))
+                    for fmt, path in written.items():
+                        print(f"Exported {fmt.upper()}: {path}")
+            if args.readiness:
+                rd = read_im_readiness(link, args.vehicle)
+                if not rd["supported"]:
+                    print(rd["note"])
+                else:
+                    sc = rd["since_clear"] or {}
+                    print(f"=== I/M Readiness ({sc.get('ignition_type', '-')}) ===")
+                    print(f"MIL: {'ON' if sc.get('mil_on') else 'OFF'} | Complete: {sc.get('complete_count', 0)}/{sc.get('supported_count', 0)} | Dist MIL: {rd['distance_mil_km']} km | Dist Clear: {rd['distance_since_clear_km']} km")
+                    for m in sc.get("monitors", []):
+                        print(f"  {m['name']:28s} {m['status']}")
+            if args.freeze_frame:
+                ff = read_freeze_frame(link, args.vehicle)
+                if not ff["supported"] or not ff["dtc"]:
+                    print(ff.get("note") or "No freeze frame stored.")
+                else:
+                    print(f"=== Freeze Frame (Trigger DTC: {ff['dtc']} - {ff['dtc_description']}) ===")
+                    for r in ff["readings"]:
+                        print(f"  0x{r['pid']} {r['name']:34s} {r['value']} {r['unit']}")
+            if args.mode06:
+                m6 = read_mode06(link, args.vehicle)
+                if not m6["supported"] or not m6["tests"]:
+                    print(m6.get("note") or "No Mode 06 test results.")
+                else:
+                    print(f"=== Mode 06 Tests ({m6['pass_count']} PASS / {m6['fail_count']} FAIL) ===")
+                    for t in m6["tests"]:
+                        print(f"  {t['mid']}/{t['tid']} {t['monitor']:34s} {t['value']} [{t['min']}..{t['max']}] {t['unit']} -> {t['status']}")
+        finally:
+            link.close()
+        return
     if args.clear_codes and args.vehicle != "fj":
         sys.exit("--clear-codes is for the FJ Cruiser profile (--vehicle fj)."
                  + (" " + SGW_SHORT if args.vehicle == "trx" else ""))
