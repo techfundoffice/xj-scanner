@@ -1,8 +1,8 @@
 // TRX CAN bridge: USB serial <-> MCP2515, for a 2023 Ram 1500 on ISO 15765-4.
 //
 // The PC (pc/trx_obd.py) speaks ISO-TP. This sketch only moves 11-bit CAN frames.
-// It accepts 0x7E8, which is the engine controller's OBD response ID, so the
-// powertrain bus does not flood the serial port.
+// It accepts 0x7E8..0x7EF, the OBD response range (engine and other ECUs),
+// so the powertrain bus does not flood the serial port.
 //
 // Bit timing for 500 kbit/s is the 8 MHz and 16 MHz tables from Cory Fowler's
 // MCP_CAN library (LGPL). The common blue module is 8 MHz. Send "CLOCK 16" if
@@ -23,11 +23,15 @@
 #include <SPI.h>
 
 const uint8_t CS_PIN = 10;
-const uint16_t ENGINE_RESPONSE = 0x7E8;
+
+// OBD response range: engine controller 0x7E8, other ECUs 0x7E9..0x7EF.
+const uint16_t OBD_RESP_MIN = 0x7E8;
+const uint16_t OBD_RESP_MAX = 0x7EF;
 
 // CNF3, CNF2, CNF1. 500 kbit/s, sample point about 75%.
-const uint8_t CNF_8MHZ[3] = {0x81, 0xD1, 0x00};
-const uint8_t CNF_16MHZ[3] = {0x83, 0xE5, 0x40};
+// Bit 7 of CNF3 is the SOF (start-of-frame) signal pin; keep it 0 (disabled).
+const uint8_t CNF_8MHZ[3]  = {0x01, 0xD1, 0x00};
+const uint8_t CNF_16MHZ[3] = {0x03, 0xE5, 0x40};
 
 char line[48];
 uint8_t llen = 0;
@@ -80,15 +84,20 @@ bool beginCan(uint8_t mhz) {
   mcpEnd();
   delay(10);
   if (!setMode(0x80)) return false;  // config mode
-  mcpWrite(0x28, cnf[0]);
-  mcpWrite(0x29, cnf[1]);
-  mcpWrite(0x2A, cnf[2]);
-  // Masks accept only the bits of a standard ID. Both RX buffers use 0x7E8.
-  writeStdId(0x20, 0x7FF);  // RXM0
-  writeStdId(0x24, 0x7FF);  // RXM1
-  writeStdId(0x00, ENGINE_RESPONSE);  // RXF0
-  writeStdId(0x04, ENGINE_RESPONSE);  // RXF1
-  writeStdId(0x08, ENGINE_RESPONSE);  // RXF2
+  mcpWrite(0x28, cnf[0]);  // CNF3 — bit 7 (SOF) is 0
+  mcpWrite(0x29, cnf[1]);  // CNF2
+  mcpWrite(0x2A, cnf[2]);  // CNF1
+  // Mask: 0x7F8 matches 0x7E8..0x7EF (11-bit IDs, low 3 bits ignored).
+  // Program all six RXFn filters with 0x7E8 so the hardware pre-filters the
+  // OBD response range on both RX buffers.
+  writeStdId(0x20, 0x7F8);  // RXM0
+  writeStdId(0x24, 0x7F8);  // RXM1
+  writeStdId(0x00, 0x7E8);  // RXF0 (RXB0)
+  writeStdId(0x04, 0x7E8);  // RXF1 (RXB0)
+  writeStdId(0x08, 0x7E8);  // RXF2 (RXB1)
+  writeStdId(0x10, 0x7E8);  // RXF3 (RXB1)
+  writeStdId(0x14, 0x7E8);  // RXF4 (RXB1)
+  writeStdId(0x18, 0x7E8);  // RXF5 (RXB1)
   mcpWrite(0x60, 0x04);  // RXB0CTRL: filters on, rollover to RXB1
   mcpWrite(0x70, 0x00);  // RXB1CTRL: filters on
   mcpWrite(0x2B, 0x00);  // no interrupts; the loop polls
@@ -133,15 +142,22 @@ void readBuffer(uint8_t inst) {
   for (uint8_t i = 0; i < 13; i++) buf[i] = SPI.transfer(0x00);
   mcpEnd();
   uint16_t id = ((uint16_t)buf[0] << 3) | (buf[1] >> 5);
+  // Software filter: drop extended-ID frames and anything outside the OBD
+  // response range 0x7E8..0x7EF (the hardware mask passes that range).
   if (buf[1] & 0x08) return;  // extended ID, not OBD
+  if (id < OBD_RESP_MIN || id > OBD_RESP_MAX) return;  // unexpected ID
   uint8_t data[8];
   uint8_t dlc = buf[4] & 0x0F;
   for (uint8_t i = 0; i < 8; i++) data[i] = i < dlc ? buf[5 + i] : 0;
   emitFrame(id, data);
 }
 
+// Returns false and prints an error line if TXB0 is still transmitting.
 bool sendFrame(uint16_t id, const uint8_t data[8]) {
-  for (uint8_t i = 0; i < 30 && (mcpRead(0x30) & 0x08); i++) delay(1);
+  if (mcpRead(0x30) & 0x08) {
+    Serial.println(F("ERR tx busy"));
+    return false;
+  }
   uint8_t buf[13];
   buf[0] = id >> 3;
   buf[1] = (id & 0x07) << 5;
@@ -192,7 +208,9 @@ void handleLine() {
       data[b] = (hi << 4) | lo;
       i += 2;
     }
-    sendFrame(id, data);
+    if (!sendFrame(id, data)) {
+      // Error already printed by sendFrame.
+    }
   }
 }
 

@@ -175,15 +175,23 @@ def describe_dtc(code):
 
 
 def parse_dtcs(payload):
-    """DTC pairs after the service echo. A leading count byte (odd length) is skipped."""
-    if not payload:
+    """Decode DTC pairs from a CAN Mode 03/07/0A reply.
+
+    Layout: <43|47|4A> <count> <DTC pairs …> [0000 padding]
+    payload[0] is the service echo byte.
+    payload[1] is the count of DTCs (not pairs of bytes).
+    The remaining bytes are DTC pairs; 0000 padding is dropped.
+    """
+    if len(payload) < 2:
         return []
-    body = payload[1:]
-    if len(body) % 2 == 1:
-        body = body[1:]
+    count = payload[1]
+    body = payload[2:]
     codes = []
-    for i in range(0, len(body) - 1, 2):
-        a, b = body[i], body[i + 1]
+    for i in range(count):
+        offset = i * 2
+        if offset + 1 >= len(body):
+            break
+        a, b = body[offset], body[offset + 1]
         if a == 0 and b == 0:
             continue
         codes.append(format_dtc(a, b))
@@ -274,15 +282,91 @@ class TruckModel:
         if mode == 0x01:
             return self._mode01(payload)
         if mode == 0x03:
-            return bytes([0x43, 0x03, 0x00, 0x01, 0x71])  # P0300, P0171
+            return bytes([0x43, 0x02, 0x03, 0x00, 0x01, 0x71])  # count=2: P0300, P0171
         if mode == 0x07:
-            return bytes([0x47])
+            return bytes([0x47, 0x00])  # count=0, no pending codes
         if mode == 0x0A:
-            return bytes([0x4A])
-        if mode == 0x09 and len(payload) > 1 and payload[1] == 0x02:
+            return bytes([0x4A, 0x00])  # count=0, no permanent codes
+        if mode == 0x02:
+            return self._mode02(payload)
+        if mode == 0x06:
+            return self._mode06(payload)
+        if mode == 0x09:
+            return self._mode09(payload)
+        return None
+
+    def _mode09(self, payload):
+        if len(payload) < 2:
+            return None
+        info_type = payload[1]
+        if info_type == 0x02:
             vin = b"DEMOTRXSIMULATED1"  # 17 chars, obviously not a real VIN
             return bytes([0x49, 0x02, 0x01]) + vin
+        if info_type == 0x04:
+            calid = b"68551234AA      "  # 16-byte ASCII CALID (demo)
+            return bytes([0x49, 0x04, 0x01]) + calid
+        if info_type == 0x06:
+            return bytes([0x49, 0x06, 0x01, 0xA1, 0xB2, 0xC3, 0xD4])
+        if info_type == 0x0A:
+            ecu = b"ECM-EngineControl   "  # 20-byte ASCII ECU name
+            return bytes([0x49, 0x0A, 0x01]) + ecu
         return None
+
+    def _mode02(self, payload):
+        if len(payload) < 3 or payload[2] != 0x00:
+            return None
+        pid = payload[1]
+        if pid == 0x02:
+            return bytes([0x42, 0x02, 0x00, 0x03, 0x00])  # P0300 triggered freeze frame
+        ff = {
+            "load": 78.0, "coolant_f": 202.0, "stft1": 14.8, "ltft1": 12.5,
+            "stft2": 2.3, "ltft2": 1.6, "baro": 100.0, "boost": 7.0,
+            "rpm": 3850.0, "mph": 64.0, "timing": 11.5, "iat_f": 112.0,
+            "maf": 165.0, "throttle": 62.0, "volts": 14.1,
+            "o2v1": 0.15, "o2v2": 0.72, "lambda1": 1.09, "lambda2": 1.00,
+            "fuel": 58.0, "ambient_f": 78.0, "oil_f": 228.0,
+        }
+        data = self._encode(pid, ff)
+        if data is None:
+            return None
+        return bytes([0x42, pid, 0x00]) + data
+
+    @staticmethod
+    def _m06_rec(mid, tid, uasid, val, mn, mx):
+        return bytes([
+            mid, tid, uasid,
+            (val >> 8) & 0xFF, val & 0xFF,
+            (mn >> 8) & 0xFF, mn & 0xFF,
+            (mx >> 8) & 0xFF, mx & 0xFF,
+        ])
+
+    def _mode06(self, payload):
+        if len(payload) < 2:
+            return None
+        mid = payload[1]
+        # Supported OBDMID bitmasks (0x01, 0x21, 0x3C, 0xA1, 0xA2, 0xA4)
+        if mid == 0x00:
+            return bytes([0x46, 0x00, 0x80, 0x00, 0x00, 0x01])  # 0x01 + 0x20
+        if mid == 0x20:
+            return bytes([0x46, 0x20, 0x80, 0x00, 0x00, 0x11])  # 0x21, 0x3C + 0x40
+        if mid == 0x40:
+            return bytes([0x46, 0x40, 0x00, 0x00, 0x00, 0x01])  # + 0x60
+        if mid == 0x60:
+            return bytes([0x46, 0x60, 0x00, 0x00, 0x00, 0x01])  # + 0x80
+        if mid == 0x80:
+            return bytes([0x46, 0x80, 0x00, 0x00, 0x00, 0x01])  # + 0xA0
+        if mid == 0xA0:
+            return bytes([0x46, 0xA0, 0xD0, 0x00, 0x00, 0x00])  # 0xA1, 0xA2, 0xA4
+        records = {
+            0x01: self._m06_rec(0x01, 0x01, 0x0B, 450, 300, 600),
+            0x21: self._m06_rec(0x21, 0x81, 0x04, 180, 0, 650),
+            0x3C: self._m06_rec(0x3C, 0x81, 0x29, 50, 0, 180),
+            0xA1: self._m06_rec(0xA1, 0x0B, 0x01, 28, 0, 50),
+            0xA2: self._m06_rec(0xA2, 0x0C, 0x01, 18, 0, 10),   # FAIL (matches P0300)
+            0xA4: self._m06_rec(0xA4, 0x0C, 0x01, 1, 0, 10),
+        }
+        rec = records.get(mid)
+        return (bytes([0x46]) + rec) if rec else None
 
     def _mode01(self, payload):
         if len(payload) < 2:
@@ -300,6 +384,7 @@ class TruckModel:
         map_kpa = int(round(s["baro"] + s["boost"] / KPA_TO_PSI))
         map_kpa = max(0, min(255, map_kpa))
         table = {
+            0x01: bytes([0x82, 0x07, 0xE5, 0x04]),  # MIL ON, 2 DTCs, spark, EVAP incomplete
             0x04: bytes([_pct_byte(s["load"])]),
             0x05: bytes([_temp_byte(s["coolant_f"])]),
             0x06: bytes([_trim_byte(s["stft1"])]),
@@ -319,7 +404,12 @@ class TruckModel:
             0x26: _lambda_bytes(s["lambda2"]),
             0x2F: bytes([_pct_byte(s["fuel"])]),
             0x33: bytes([int(s["baro"])]),
+            0x21: bytes([0x00, 0x2A]),  # 42 km with MIL on
+            0x31: bytes([0x05, 0x00]),  # 1280 km since DTCs cleared
+            0x41: bytes([0x00, 0x07, 0xE5, 0x24]),  # this drive cycle: O2 + EVAP incomplete
             0x42: bytes([int(s["volts"] * 1000) >> 8, int(s["volts"] * 1000) & 0xFF]),
+            0x4D: bytes([0x00, 0x37]),  # 55 min with MIL on
+            0x4E: bytes([0x05, 0xA0]),  # 1440 min since DTCs cleared
             0x46: bytes([_temp_byte(s["ambient_f"])]),
             0x5C: bytes([_temp_byte(s["oil_f"])]),
         }
@@ -475,16 +565,47 @@ class ElmTransport:
             raise LinkError(f"NO DATA for {cmd}")
         if "UNABLE" in text.upper() or "ERROR" in text.upper() or "CAN ERROR" in text.upper():
             raise LinkError(text.strip())
-        data = []
-        for token in text.replace("\r", " ").replace("\n", " ").split():
-            if len(token) == 2:
+
+        # Split into lines; each non-empty line is one ECU's contribution.
+        lines = [l.strip() for l in text.replace("\r", "\n").split("\n") if l.strip()]
+
+        # Detect ELM327 multi-frame ISO-TP output: first line is the total byte
+        # count in hex (e.g. "014"), each following line starts with a frame
+        # index like "0:" or "1:".
+        if lines and all(c in "0123456789ABCDEFabcdef" for c in lines[0]) and len(lines[0]) == 3:
+            # Looks like a multi-frame header.  Collect data from continuation lines.
+            raw = bytearray()
+            for line in lines[1:]:
+                # Strip optional "N:" prefix
+                colon = line.find(":")
+                if colon >= 0:
+                    line = line[colon + 1:]
+                # Remove any spaces then decode as continuous hex
+                line = line.replace(" ", "")
+                if len(line) % 2 != 0:
+                    line = line[:-1]  # drop trailing nibble if uneven
                 try:
-                    data.append(int(token, 16))
+                    raw += bytes.fromhex(line)
                 except ValueError:
                     pass
-        if not data:
-            raise LinkError(f"No OBD bytes in reply to {cmd}: {text.strip()!r}")
-        return bytes(data)
+            if raw:
+                return bytes(raw)
+
+        # Normal response: take the first line that yields valid OBD bytes.
+        # Multiple lines = multiple ECUs; return the first complete response.
+        for line in lines:
+            # Remove internal spaces so both "41 0C 1A F8" and "410C1AF8" work.
+            compact = line.replace(" ", "")
+            if len(compact) % 2 != 0:
+                compact = compact[:-1]
+            try:
+                data = bytes.fromhex(compact)
+            except ValueError:
+                continue
+            if data:
+                return data
+
+        raise LinkError(f"No OBD bytes in reply to {cmd}: {text.strip()!r}")
 
     def _command(self, cmd, timeout):
         if self.on_raw:

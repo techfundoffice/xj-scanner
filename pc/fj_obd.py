@@ -284,16 +284,94 @@ class FjModel:
         if mode == 0x07:
             return self._dtc_response(0x47, self._pending_codes)
         if mode == 0x0A:
-            return bytes([0x4A])
-        if mode == 0x09 and len(payload) > 1 and payload[1] == 0x02:
-            vin = b"DEMOFJ1SIMULATED1"
-            return bytes([0x49, 0x02, 0x01]) + vin
+            return bytes([0x4A, 0x00])
+        if mode == 0x02:
+            return self._mode02(payload)
+        if mode == 0x06:
+            return self._mode06(payload)
+        if mode == 0x09:
+            return self._mode09(payload)
         if mode == 0x21:
             return self._mode21(payload)
         return None
 
+    def _mode09(self, payload):
+        if len(payload) < 2:
+            return None
+        info_type = payload[1]
+        if info_type == 0x02:
+            return bytes([0x49, 0x02, 0x01]) + b"DEMOFJ1SIMULATED1"
+        if info_type == 0x04:
+            return bytes([0x49, 0x04, 0x01]) + b"33583000        "  # 16-byte demo CALID
+        if info_type == 0x06:
+            return bytes([0x49, 0x06, 0x01, 0x5E, 0x7A, 0x20, 0x12])
+        if info_type == 0x0A:
+            return bytes([0x49, 0x0A, 0x01]) + b"ECM-EngineControl   "
+        return None
+
+    def _mode02(self, payload):
+        if len(payload) < 3 or payload[2] != 0x00:
+            return None
+        pid = payload[1]
+        if not self._stored_codes:
+            if pid == 0x02:
+                return bytes([0x42, 0x02, 0x00, 0x00, 0x00])
+            return None
+        if pid == 0x02:
+            a, b = self._stored_codes[0]
+            return bytes([0x42, 0x02, 0x00, a, b])
+        ff = {
+            "load": 42.0, "coolant_f": 192.0, "stft1": 1.6, "ltft1": 3.1,
+            "stft2": -0.8, "ltft2": 2.3, "map": 58.0, "baro": 100.0,
+            "rpm": 1950.0, "mph": 55.0, "timing": 26.0, "iat_f": 88.0,
+            "maf": 24.5, "throttle": 22.0, "volts": 14.2,
+            "o2v1": 0.62, "o2v2": 0.44, "lambda1": 1.00, "lambda2": 1.01,
+            "cat11_f": 1120.0, "cat21_f": 1105.0, "cat12_f": 1080.0, "cat22_f": 1010.0,
+            "fuel": 65.0, "oil_f": 195.0, "ambient_f": 72.0, "run_time": 420,
+        }
+        data = self._encode(pid, ff)
+        if data is None:
+            return None
+        return bytes([0x42, pid, 0x00]) + data
+
+    @staticmethod
+    def _m06_rec(mid, tid, uasid, val, mn, mx):
+        return bytes([
+            mid, tid, uasid,
+            (val >> 8) & 0xFF, val & 0xFF,
+            (mn >> 8) & 0xFF, mn & 0xFF,
+            (mx >> 8) & 0xFF, mx & 0xFF,
+        ])
+
+    def _mode06(self, payload):
+        if len(payload) < 2:
+            return None
+        mid = payload[1]
+        if mid == 0x00:
+            return bytes([0x46, 0x00, 0x80, 0x00, 0x00, 0x01])  # 0x01 + 0x20
+        if mid == 0x20:
+            return bytes([0x46, 0x20, 0xC0, 0x00, 0x00, 0x11])  # 0x21, 0x22, 0x3C + 0x40
+        if mid == 0x40:
+            return bytes([0x46, 0x40, 0x00, 0x00, 0x00, 0x01])  # + 0x60
+        if mid == 0x60:
+            return bytes([0x46, 0x60, 0x00, 0x00, 0x00, 0x01])  # + 0x80
+        if mid == 0x80:
+            return bytes([0x46, 0x80, 0x00, 0x00, 0x00, 0x01])  # + 0xA0
+        if mid == 0xA0:
+            return bytes([0x46, 0xA0, 0x80, 0x00, 0x00, 0x00])  # 0xA1
+        cat1_val = 820 if self._stored_codes else 240  # FAIL when P0420 active
+        records = {
+            0x01: self._m06_rec(0x01, 0x01, 0x0B, 455, 300, 600),
+            0x21: self._m06_rec(0x21, 0x81, 0x04, cat1_val, 0, 650),
+            0x22: self._m06_rec(0x22, 0x81, 0x04, 210, 0, 650),
+            0x3C: self._m06_rec(0x3C, 0x81, 0x29, 32, 0, 160),
+            0xA1: self._m06_rec(0xA1, 0x0B, 0x01, 0, 0, 50),
+        }
+        rec = records.get(mid)
+        return (bytes([0x46]) + rec) if rec else None
+
     def _dtc_response(self, echo_byte, code_list):
-        out = bytearray([echo_byte])
+        out = bytearray([echo_byte, len(code_list)])
         for a, b in code_list:
             out += bytes([a, b])
         return bytes(out)
@@ -336,6 +414,10 @@ class FjModel:
     def _encode(self, pid, s):
         map_kpa = max(0, min(255, int(round(s["map"]))))
         table = {
+            0x01: (
+                bytes([0x80 | len(self._stored_codes), 0x07, 0xE5, 0x04])
+                if self._stored_codes else bytes([0x00, 0x07, 0xE5, 0xE5])
+            ),
             0x04: bytes([_pct_byte(s["load"])]),
             0x05: bytes([_temp_byte(s["coolant_f"])]),
             0x06: bytes([_trim_byte(s["stft1"])]),
@@ -360,7 +442,12 @@ class FjModel:
             0x3D: _cat_temp_encode_f(s["cat21_f"]),
             0x3E: _cat_temp_encode_f(s["cat12_f"]),
             0x3F: _cat_temp_encode_f(s["cat22_f"]),
+            0x21: bytes([0x00, 0x12]) if self._stored_codes else bytes([0x00, 0x00]),
+            0x31: bytes([0x0D, 0x5C]) if self._stored_codes else bytes([0x00, 0x00]),
+            0x41: bytes([0x00, 0x07, 0xE5, 0x04 if self._stored_codes else 0xE5]),
             0x42: bytes([int(s["volts"] * 1000) >> 8, int(s["volts"] * 1000) & 0xFF]),
+            0x4D: bytes([0x00, 0x18]) if self._stored_codes else bytes([0x00, 0x00]),
+            0x4E: bytes([0x10, 0x18]) if self._stored_codes else bytes([0x00, 0x00]),
             0x46: bytes([_temp_byte(s["ambient_f"])]),
             0x5C: bytes([_temp_byte(s["oil_f"])]),
         }
