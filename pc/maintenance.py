@@ -109,11 +109,23 @@ def _path():
     return store_path(STORE_NAME)
 
 
-def load():
-    """Return the maintenance store dict, tolerating missing/corrupt files."""
-    data = load_json(_path(), dict(_DEFAULT_STORE))
+VEHICLE_IDS = ("fj", "xj", "trx")
+VEHICLE_NAMES = {
+    "fj": "2012 Toyota FJ Cruiser",
+    "xj": "1994 Cherokee XJ",
+    "trx": "2023 Ram 1500 TRX",
+}
+
+
+def normalize_vehicle(vehicle):
+    vid = str(vehicle or "fj").strip().lower()
+    return vid if vid in VEHICLE_IDS else "fj"
+
+
+def _clean_blob(data):
     if not isinstance(data, dict):
         data = dict(_DEFAULT_STORE)
+    data = dict(data)
     data.setdefault("odometer", None)
     data.setdefault("odometer_updated", None)
     data.setdefault("records", [])
@@ -125,21 +137,40 @@ def load():
     return data
 
 
-def save(data):
-    save_json(_path(), data)
+def _read_all():
+    """Return the per-vehicle store. A legacy flat store (pre per-vehicle) is the FJ's."""
+    raw = load_json(_path(), {})
+    vehicles = {}
+    if isinstance(raw, dict) and isinstance(raw.get("vehicles"), dict):
+        for vid, blob in raw["vehicles"].items():
+            vehicles[normalize_vehicle(vid)] = _clean_blob(blob)
+    elif isinstance(raw, dict) and any(k in raw for k in _DEFAULT_STORE):
+        vehicles["fj"] = _clean_blob(raw)
+    return vehicles
+
+
+def load(vehicle="fj"):
+    """Return one vehicle's maintenance store dict, tolerating missing/corrupt files."""
+    return _clean_blob(_read_all().get(normalize_vehicle(vehicle)))
+
+
+def save(data, vehicle="fj"):
+    vehicles = _read_all()
+    vehicles[normalize_vehicle(vehicle)] = _clean_blob(data)
+    save_json(_path(), {"version": 2, "vehicles": vehicles})
     return data
 
 
-def set_odometer(miles):
-    data = load()
+def set_odometer(miles, vehicle="fj"):
+    data = load(vehicle)
     data["odometer"] = int(miles)
     data["odometer_updated"] = now_iso()
-    save(data)
+    save(data, vehicle)
     return data
 
 
-def add_record(item_id, date, odometer, notes, cost=None):
-    data = load()
+def add_record(item_id, date, odometer, notes, cost=None, vehicle="fj"):
+    data = load(vehicle)
     rec = {
         "id": uuid.uuid4().hex[:12],
         "item_id": str(item_id),
@@ -155,27 +186,67 @@ def add_record(item_id, date, odometer, notes, cost=None):
         if current is None or rec["odometer"] > int(current):
             data["odometer"] = rec["odometer"]
             data["odometer_updated"] = now_iso()
-    save(data)
+    save(data, vehicle)
     return rec
 
 
-def delete_record(record_id):
-    data = load()
+def delete_record(record_id, vehicle="fj"):
+    data = load(vehicle)
     before = len(data["records"])
     data["records"] = [r for r in data["records"] if r.get("id") != record_id]
-    save(data)
+    save(data, vehicle)
     return before != len(data["records"])
 
 
-def history():
-    recs = list(load().get("records") or [])
+def history(vehicle="fj"):
+    recs = list(load(vehicle).get("records") or [])
     recs.sort(key=lambda r: (str(r.get("date") or ""), r.get("odometer") or 0), reverse=True)
     return recs
 
 
-def all_items():
-    items = [dict(it) for it in FJ_SCHEDULE]
-    for custom in load().get("custom_items") or []:
+def generic_schedule(vehicle):
+    """Owner checklist for vehicles without a bundled factory schedule.
+
+    No intervals are invented: items carry no mileage/month interval, so the
+    owner's manual governs when each service is due.
+    """
+    name = VEHICLE_NAMES.get(normalize_vehicle(vehicle), str(vehicle))
+    note = (f"Generic checklist for the {name}; no factory interval is bundled. "
+            "Follow the owner's manual for intervals.")
+    rows = [
+        ("engine_oil", "Engine oil & oil filter", False),
+        ("minor_inspection", "Inspection (fluids, brakes, belts, hoses)", True),
+        ("tire_rotation", "Tire rotation", False),
+        ("engine_air_filter", "Engine air filter", False),
+        ("coolant", "Engine coolant", False),
+        ("spark_plugs", "Spark plugs", False),
+        ("transmission_fluid", "Transmission fluid / filter", False),
+        ("drivetrain_fluid", "Differential / transfer case fluid", False),
+    ]
+    return [{
+        "id": item_id, "name": label, "interval_miles": None, "interval_months": None,
+        "inspect_only": inspect, "source_label": "", "source_text": "", "notes": note,
+        "source": "",
+    } for item_id, label, inspect in rows]
+
+
+def schedule_for(vehicle="fj"):
+    if normalize_vehicle(vehicle) == "fj":
+        return [dict(it) for it in FJ_SCHEDULE]
+    return generic_schedule(vehicle)
+
+
+def schedule_note(vehicle="fj"):
+    vid = normalize_vehicle(vehicle)
+    if vid == "fj":
+        return "Schedule from the FJ Cruiser reference maintenance schedule."
+    return (f"Generic checklist for the {VEHICLE_NAMES[vid]} "
+            "(no factory schedule bundled; see the owner's manual for intervals).")
+
+
+def all_items(vehicle="fj"):
+    items = schedule_for(vehicle)
+    for custom in load(vehicle).get("custom_items") or []:
         if isinstance(custom, dict) and custom.get("id"):
             items.append(dict(custom))
     return items
@@ -297,16 +368,16 @@ def item_status(item, records, odometer, today=None):
     }
 
 
-def items_with_status(odometer=None):
-    data = load()
+def items_with_status(odometer=None, vehicle="fj"):
+    data = load(vehicle)
     if odometer is None:
         odometer = data.get("odometer")
     records = data.get("records") or []
-    return [item_status(it, records, odometer) for it in all_items()]
+    return [item_status(it, records, odometer) for it in all_items(vehicle)]
 
 
-def due_counts(odometer=None):
-    rows = items_with_status(odometer)
+def due_counts(odometer=None, vehicle="fj"):
+    rows = items_with_status(odometer, vehicle)
     overdue = sum(1 for r in rows if r["status"] == "OVERDUE")
     due_soon = sum(1 for r in rows if r["status"] == "DUE SOON")
     return {"overdue": overdue, "due_soon": due_soon, "total": len(rows)}

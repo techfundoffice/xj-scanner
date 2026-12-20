@@ -440,7 +440,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         list_ports = None
 
     root = tk.Tk()
-    root.title("XJ Scan - 1991-95 Jeep engine data")
+    root.title("XJ Scan - 1994 Cherokee XJ")
     root.geometry("1120x780")
     events = queue.Queue()
     worker = Worker(events)
@@ -1051,7 +1051,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
             adapter_box.pack_forget()
             if not sci_frame.winfo_ismapped():
                 sci_frame.pack(side="left", before=connect_btn)
-            root.title("XJ Scan - 1991-95 Jeep engine data")
+            root.title("XJ Scan - 1994 Cherokee XJ")
             raw_var.set("14 0A")
         live_stats.reset()
         pro_tabs.clear_views()

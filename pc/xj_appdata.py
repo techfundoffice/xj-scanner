@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 # Version is kept here and imported by entry points.
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 
 def _is_repo_root(path: Path) -> bool:

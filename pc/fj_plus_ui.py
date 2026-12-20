@@ -25,6 +25,21 @@ VEHICLE_SUMMARY = (
     "1GR-FE 4.0L V6  ·  A750F 5-speed automatic  ·  tires 295/75R17  ·  axle 3.73"
 )
 
+# Overview heading + facts per vehicle. The 295/75R17 + 3.73 tire/axle facts are FJ-only.
+VEHICLE_OVERVIEWS = {
+    "fj": ("2012 Toyota FJ Cruiser - Overview", VEHICLE_SUMMARY),
+    "xj": (
+        "1994 Cherokee XJ - Overview",
+        "4.0L I6  ·  Chrysler OBD1 SCI engine computer (1991-95)  ·  via Arduino SCI bridge",
+    ),
+    "trx": (
+        "2023 Ram 1500 TRX - Overview",
+        "6.2L supercharged HEMI V8  ·  standard OBD-II  ·  read-only (Stellantis Secure Gateway)",
+    ),
+}
+
+VEHICLE_TAGS = {"fj": "FJ", "xj": "XJ", "trx": "TRX"}
+
 STATUS_TAGS = {
     "OVERDUE": "overdue",
     "DUE SOON": "duesoon",
@@ -85,6 +100,7 @@ class FjPlusTabs:
         self.last_freeze = None
         self.trip = trip_log.TripRecorder()
         self.uses_dtc_detail = True
+        self._maint_vehicle = None
 
         self._build_overview()
         self._build_maintenance()
@@ -101,10 +117,12 @@ class FjPlusTabs:
         self.notebook.insert(0, tab, text="Overview")
         self.overview_tab = tab
 
-        ttk.Label(tab, text="2012 Toyota FJ Cruiser - Overview", font=FONT_TITLE).pack(anchor="w")
+        self.ov_title_var = tk.StringVar(value=VEHICLE_OVERVIEWS["fj"][0])
+        ttk.Label(tab, textvariable=self.ov_title_var, font=FONT_TITLE).pack(anchor="w")
         self.ov_conn_var = tk.StringVar(value="Not connected")
         ttk.Label(tab, textvariable=self.ov_conn_var, font=FONT_B).pack(anchor="w", pady=(2, 0))
-        ttk.Label(tab, text=VEHICLE_SUMMARY, font=FONT).pack(anchor="w", pady=(0, 8))
+        self.ov_summary_var = tk.StringVar(value=VEHICLE_OVERVIEWS["fj"][1])
+        ttk.Label(tab, textvariable=self.ov_summary_var, font=FONT).pack(anchor="w", pady=(0, 8))
 
         gauges = ttk.Frame(tab)
         gauges.pack(fill="x", pady=(0, 6))
@@ -206,7 +224,20 @@ class FjPlusTabs:
         self.small_vars["load"].set(_fmt(pick(0x04, "04"), 0))
         self.small_vars["throttle"].set(_fmt(pick(0x11, "11"), 0))
 
+    def _vid(self):
+        try:
+            return maintenance.normalize_vehicle(self.get_vehicle())
+        except Exception:
+            return "fj"
+
+    def _refresh_overview_header(self):
+        title, summary = VEHICLE_OVERVIEWS.get(self._vid(), VEHICLE_OVERVIEWS["fj"])
+        self.ov_title_var.set(title)
+        self.ov_summary_var.set(summary)
+
     def _refresh_overview_cards(self):
+        self._refresh_overview_header()
+        vid = self._vid()
         stored = self.last_dtcs.get("stored") or []
         pending = self.last_dtcs.get("pending") or []
         permanent = self.last_dtcs.get("permanent") or []
@@ -233,8 +264,8 @@ class FjPlusTabs:
             self.ov_ready_var.set(text)
 
         try:
-            counts = maintenance.due_counts()
-            odo = maintenance.load().get("odometer")
+            counts = maintenance.due_counts(vehicle=vid)
+            odo = maintenance.load(vid).get("odometer")
             odo_txt = f"{odo} mi" if odo is not None else "odometer not set"
             self.ov_maint_var.set(
                 f"{counts['overdue']} overdue  ·  {counts['due_soon']} due soon  ·  {odo_txt}"
@@ -257,9 +288,9 @@ class FjPlusTabs:
             self.ov_trip_var.set("Trip data unavailable.")
 
         try:
-            recent = dtc_history.recent(6)
+            recent = dtc_history.recent(6, vehicle=vid)
             if not recent:
-                self.ov_hist_var.set("No DTC history yet.")
+                self.ov_hist_var.set(f"No DTC history yet for the {maintenance.VEHICLE_NAMES[vid]}.")
             else:
                 lines = [
                     f"{r.get('timestamp', '')}  {r.get('code', '')}  "
@@ -275,6 +306,11 @@ class FjPlusTabs:
         tab = ttk.Frame(self.notebook, padding=8)
         self.notebook.add(tab, text="Maintenance")
         self.maint_tab = tab
+
+        self.maint_title_var = tk.StringVar(value="")
+        ttk.Label(tab, textvariable=self.maint_title_var, font=FONT_TITLE).pack(anchor="w")
+        self.maint_sched_note_var = tk.StringVar(value="")
+        ttk.Label(tab, textvariable=self.maint_sched_note_var, font=FONT).pack(anchor="w", pady=(0, 6))
 
         top = ttk.Frame(tab)
         top.pack(fill="x", pady=(0, 6))
@@ -330,6 +366,10 @@ class FjPlusTabs:
         ttk.Button(form, text="Add record", command=self._add_maint_record).grid(
             row=0, column=6, rowspan=2, padx=8
         )
+        self.maint_msg_var = tk.StringVar(value="")
+        ttk.Label(form, textvariable=self.maint_msg_var, foreground="#b00020", font=FONT).grid(
+            row=2, column=0, columnspan=7, sticky="w", pady=(4, 0)
+        )
 
         ttk.Label(tab, text="Service history", font=FONT_B).pack(anchor="w")
         hcols = ("date", "item", "odo", "notes", "cost")
@@ -349,9 +389,21 @@ class FjPlusTabs:
         self._maint_item_ids = {}
 
     def refresh_maintenance(self):
-        data = maintenance.load()
+        vid = self._vid()
+        switched = self._maint_vehicle is not None and self._maint_vehicle != vid
+        self._maint_vehicle = vid
+        name = maintenance.VEHICLE_NAMES[vid]
+        self.maint_title_var.set(f"{name} - Maintenance")
+        self.maint_sched_note_var.set(maintenance.schedule_note(vid))
+        data = maintenance.load(vid)
         odo = data.get("odometer")
-        if odo is not None:
+        if switched:
+            # Never carry another vehicle's odometer or item choice into this vehicle.
+            self.odo_var.set("" if odo is None else str(odo))
+            self.maint_odo_var.set("" if odo is None else str(odo))
+            self.maint_item_var.set("")
+            self.maint_msg_var.set("")
+        elif odo is not None:
             self.odo_var.set(str(odo))
             if not self.maint_odo_var.get():
                 self.maint_odo_var.set(str(odo))
@@ -360,16 +412,18 @@ class FjPlusTabs:
 
         names = []
         self._maint_item_ids = {}
-        for it in maintenance.all_items():
+        for it in maintenance.all_items(vid):
             label = it.get("name") or it["id"]
             names.append(label)
             self._maint_item_ids[label] = it["id"]
         self.maint_item_box["values"] = names
-        if names and not self.maint_item_var.get():
+        if self.maint_item_var.get() and self.maint_item_var.get() not in self._maint_item_ids:
+            self.maint_item_var.set("")
+        if names and not self.maint_item_var.get() and not switched and vid == "fj":
             self.maint_item_var.set(names[0])
 
         self.maint_tree.delete(*self.maint_tree.get_children())
-        for row in maintenance.items_with_status():
+        for row in maintenance.items_with_status(vehicle=vid):
             interval = []
             if row.get("interval_miles"):
                 interval.append(f"{row['interval_miles']:,} mi")
@@ -396,9 +450,9 @@ class FjPlusTabs:
                 tags=(STATUS_TAGS.get(row["status"], "norecord"),),
             )
 
-        id_to_name = {it["id"]: it.get("name", it["id"]) for it in maintenance.all_items()}
+        id_to_name = {it["id"]: it.get("name", it["id"]) for it in maintenance.all_items(vid)}
         self.hist_tree.delete(*self.hist_tree.get_children())
-        for rec in maintenance.history():
+        for rec in maintenance.history(vid):
             self.hist_tree.insert(
                 "", "end", iid=rec.get("id"),
                 values=(
@@ -417,7 +471,8 @@ class FjPlusTabs:
         except ValueError:
             messagebox.showerror("Odometer", "Enter the odometer as a whole number of miles.")
             return
-        maintenance.set_odometer(miles)
+        maintenance.set_odometer(miles, self._vid())
+        self.maint_msg_var.set("")
         self.maint_odo_var.set(str(miles))
         self.refresh_maintenance()
         self.say(f"Odometer set to {miles} mi.")
@@ -428,7 +483,7 @@ class FjPlusTabs:
         self.maint_notes.delete("1.0", "end")
         if sel:
             item_id = sel[0]
-            row = next((r for r in maintenance.items_with_status() if r["id"] == item_id), None)
+            row = next((r for r in maintenance.items_with_status(vehicle=self._vid()) if r["id"] == item_id), None)
             if row:
                 lines = [row.get("name") or item_id]
                 if row.get("source_text"):
@@ -449,8 +504,10 @@ class FjPlusTabs:
         label = self.maint_item_var.get()
         item_id = self._maint_item_ids.get(label)
         if not item_id:
-            messagebox.showerror("Maintenance", "Pick a schedule item.")
+            self.maint_msg_var.set("Select an Item from the list before adding a service record.")
+            self.say("Maintenance: select an Item before adding a service record.")
             return
+        self.maint_msg_var.set("")
         date = self.maint_date_var.get().strip() or datetime.date.today().isoformat()
         odo_txt = self.maint_odo_var.get().strip() or self.odo_var.get().strip()
         try:
@@ -466,7 +523,8 @@ class FjPlusTabs:
             except ValueError:
                 messagebox.showerror("Maintenance", "Cost must be a number.")
                 return
-        maintenance.add_record(item_id, date, odo, self.maint_notes_var.get().strip(), cost=cost)
+        maintenance.add_record(item_id, date, odo, self.maint_notes_var.get().strip(), cost=cost,
+                               vehicle=self._vid())
         self.maint_notes_var.set("")
         self.maint_cost_var.set("")
         self.refresh_maintenance()
@@ -478,7 +536,7 @@ class FjPlusTabs:
             return
         if not messagebox.askyesno("Delete record", "Delete the selected service record?"):
             return
-        maintenance.delete_record(sel[0])
+        maintenance.delete_record(sel[0], self._vid())
         self.refresh_maintenance()
 
     # -------------------------------------------------------------------- Trips
@@ -656,10 +714,14 @@ class FjPlusTabs:
         self.dtc_query_var.trace_add("write", lambda *_: self.refresh_dtc_history())
         self.dtc_status_var.trace_add("write", lambda *_: self.refresh_dtc_history())
 
-        cols = ("timestamp", "code", "status", "source", "description")
+        self.dtc_scope_var = tk.StringVar(value="")
+        ttk.Label(bar, textvariable=self.dtc_scope_var, font=FONT_B).pack(side="left", padx=8)
+
+        cols = ("timestamp", "vehicle", "code", "status", "source", "description")
         self.dtc_tree = ttk.Treeview(tab, columns=cols, show="headings", height=8)
         for col, title, w in (
             ("timestamp", "Timestamp", 180),
+            ("vehicle", "Vehicle", 70),
             ("code", "Code", 80),
             ("status", "Status", 90),
             ("source", "Source", 140),
@@ -697,11 +759,14 @@ class FjPlusTabs:
         query = self.dtc_query_var.get() if hasattr(self, "dtc_query_var") else ""
         status = self.dtc_status_var.get() if hasattr(self, "dtc_status_var") else "all"
         self.dtc_tree.delete(*self.dtc_tree.get_children())
-        for rec in dtc_history.search(query, status=status):
+        vid = self._vid()
+        self.dtc_scope_var.set(f"Vehicle: {VEHICLE_TAGS[vid]}")
+        for rec in dtc_history.search(query, vehicle=vid, status=status):
             self.dtc_tree.insert(
                 "", "end", iid=rec.get("id"),
                 values=(
                     rec.get("timestamp") or "",
+                    VEHICLE_TAGS.get(dtc_history.entry_vehicle(rec), dtc_history.entry_vehicle(rec).upper()),
                     rec.get("code") or "",
                     rec.get("status") or "",
                     rec.get("source") or "",
@@ -709,7 +774,7 @@ class FjPlusTabs:
                 ),
             )
         self.dtc_sum_tree.delete(*self.dtc_sum_tree.get_children())
-        for row in dtc_history.summary():
+        for row in dtc_history.summary(vehicle=vid):
             self.dtc_sum_tree.insert(
                 "", "end",
                 values=(
@@ -771,29 +836,35 @@ class FjPlusTabs:
         self.refresh_dtc_history()
 
     def _clear_dtc_history(self):
-        if not messagebox.askyesno("Clear history", "Clear the entire DTC history? This cannot be undone."):
+        vid = self._vid()
+        name = maintenance.VEHICLE_NAMES[vid]
+        if not messagebox.askyesno(
+            "Clear history", f"Clear the DTC history for the {name}? This cannot be undone."
+        ):
             return
-        dtc_history.clear()
+        dtc_history.clear(vehicle=vid)
         self.refresh_dtc_history()
-        self.say("DTC history cleared.")
+        self.say(f"DTC history cleared for the {name}.")
 
     def _export_dtc_csv(self):
+        vid = self._vid()
         path = filedialog.asksaveasfilename(
             title="Export DTC history CSV", defaultextension=".csv",
             filetypes=[("CSV", "*.csv")],
         )
         if path:
-            dtc_history.export_csv(path)
-            self.say(f"Exported DTC history CSV: {path}")
+            dtc_history.export_csv(path, vehicle=vid)
+            self.say(f"Exported DTC history CSV ({maintenance.VEHICLE_NAMES[vid]}): {path}")
 
     def _export_dtc_json(self):
+        vid = self._vid()
         path = filedialog.asksaveasfilename(
             title="Export DTC history JSON", defaultextension=".json",
             filetypes=[("JSON", "*.json")],
         )
         if path:
-            dtc_history.export_json(path)
-            self.say(f"Exported DTC history JSON: {path}")
+            dtc_history.export_json(path, vehicle=vid)
+            self.say(f"Exported DTC history JSON ({maintenance.VEHICLE_NAMES[vid]}): {path}")
 
     def _ingest_dtc_buckets(self, dtcs, source, freeze_frame=None):
         if not isinstance(dtcs, dict):
@@ -893,5 +964,17 @@ class FjPlusTabs:
 
     @_safe
     def on_vehicle_changed(self, vid):
+        # Live DTC/readiness/freeze results belong to the previously selected vehicle.
+        self.last_dtcs = {"stored": [], "pending": [], "permanent": []}
+        self.last_readiness = None
+        self.last_freeze = None
+        self.refresh_maintenance()
+        self.refresh_dtc_history()
+        try:
+            self.dtc_detail.config(state="normal")
+            self.dtc_detail.delete("1.0", "end")
+            self.dtc_detail.config(state="disabled")
+        except Exception:
+            pass
         self._refresh_overview_cards()
         self._update_connection_label()

@@ -95,6 +95,17 @@ def record_codes(codes, vehicle, source, status="", freeze_frame=None):
     return added
 
 
+def entry_vehicle(rec):
+    """Vehicle id an entry belongs to. Entries saved before vehicle tagging count as FJ."""
+    return str((rec or {}).get("vehicle") or "").strip().lower() or "fj"
+
+
+def _matches_vehicle(rec, vehicle):
+    if not vehicle:
+        return True
+    return entry_vehicle(rec) == str(vehicle).strip().lower()
+
+
 def search(query, vehicle=None, status=None):
     needle = (query or "").strip().lower()
     status_f = (status or "").strip().lower()
@@ -102,7 +113,7 @@ def search(query, vehicle=None, status=None):
         status_f = ""
     out = []
     for rec in load():
-        if vehicle and str(rec.get("vehicle") or "") != vehicle:
+        if not _matches_vehicle(rec, vehicle):
             continue
         if status_f and str(rec.get("status") or "").lower() != status_f:
             continue
@@ -122,10 +133,12 @@ def search(query, vehicle=None, status=None):
     return out
 
 
-def summary():
-    """Per-code count, first seen, last seen."""
+def summary(vehicle=None):
+    """Per-code count, first seen, last seen (optionally for one vehicle)."""
     by_code = {}
     for rec in load():
+        if not _matches_vehicle(rec, vehicle):
+            continue
         code = rec.get("code") or ""
         if not code:
             continue
@@ -171,8 +184,8 @@ def delete_entry(entry_id):
     return len(kept) != len(entries)
 
 
-def recent(limit=8):
-    rows = list(load())
+def recent(limit=8, vehicle=None):
+    rows = [r for r in load() if _matches_vehicle(r, vehicle)]
     rows.sort(key=lambda r: str(r.get("timestamp") or ""), reverse=True)
     return rows[:limit]
 
@@ -182,8 +195,8 @@ _EXPORT_FIELDS = [
 ]
 
 
-def export_csv(path):
-    rows = search("")
+def export_csv(path, vehicle=None):
+    rows = search("", vehicle=vehicle)
     with open(path, "w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=_EXPORT_FIELDS, extrasaction="ignore")
         writer.writeheader()
@@ -196,14 +209,18 @@ def export_csv(path):
     return path
 
 
-def export_json(path):
-    rows = search("")
+def export_json(path, vehicle=None):
+    rows = search("", vehicle=vehicle)
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(rows, fh, indent=2, default=str)
         fh.write("\n")
     return path
 
 
-def clear():
-    save([])
+def clear(vehicle=None):
+    """Clear all history, or only one vehicle's entries when vehicle is given."""
+    if vehicle:
+        save([r for r in load() if not _matches_vehicle(r, vehicle)])
+    else:
+        save([])
     return True

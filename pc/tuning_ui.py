@@ -675,12 +675,21 @@ class TuningPanel(ttk.Frame):
             self.say(msg)
             self._set_status(msg)
             return
+        # Reset restores the factory representative MAPS/limiters only. The configured
+        # drivetrain (tire size, final drive, cal ID) is the vehicle setup shown in the
+        # "295/75R17 + 3.73 Default" heading, so keep it.
+        self._sync_fields_into_working()
+        kept_drivetrain = copy.deepcopy(self.working_calibration.get("drivetrain") or {})
         self.working_calibration = copy.deepcopy(self.ecu.stock_calibration)
+        if kept_drivetrain:
+            self.working_calibration["drivetrain"] = kept_drivetrain
         self._load_fields_from_working()
         self._rebuild_table()
         self._redraw_graph()
         self._refresh_diff_summary()
-        msg = "Working calibration reset to stock representative maps."
+        tire_now = str((self.working_calibration.get("drivetrain") or {}).get("tire_size") or "")
+        msg = ("Working calibration maps reset to stock representative maps"
+               + (f" (tire {tire_now} and axle kept)." if tire_now else "."))
         self.say(msg)
         self._set_status(msg)
         self._append_log(msg)
@@ -735,6 +744,7 @@ class TuningPanel(ttk.Frame):
             return
         self.working_calibration = copy.deepcopy(imported["calibration"])
         self._load_fields_from_working()
+        self._show_tire_from_working()
         self._rebuild_table()
         self._redraw_graph()
         self._refresh_diff_summary()
@@ -922,6 +932,27 @@ class TuningPanel(ttk.Frame):
                 self.rev_var.set(_fmt_num(rev))
             if spd is not None:
                 self.speed_var.set(_fmt_num(spd))
+        finally:
+            self._syncing_fields = False
+        self._refresh_metrics()
+
+    def _show_tire_from_working(self):
+        """Force the Tire Size box to show the working calibration's tire."""
+        drivetrain = self.working_calibration.get("drivetrain") or {}
+        tire = str(drivetrain.get("tire_size") or "295/75R17")
+        self._syncing_fields = True
+        try:
+            self.tire_var.set(tire)
+            try:
+                state = str(self.tire_entry.cget("state"))
+                if state != "normal":
+                    self.tire_entry.configure(state="normal")
+                self.tire_entry.delete(0, "end")
+                self.tire_entry.insert(0, tire)
+                if state != "normal":
+                    self.tire_entry.configure(state=state)
+            except tk.TclError:
+                pass
         finally:
             self._syncing_fields = False
         self._refresh_metrics()

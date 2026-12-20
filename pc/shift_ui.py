@@ -69,7 +69,8 @@ class ShiftLogPanel(ttk.Frame):
     def _build(self):
         top = ttk.Frame(self)
         top.pack(fill="x")
-        ttk.Label(top, text="Shift Log - 2012 FJ Cruiser A750F", font=("Segoe UI", 12, "bold")).pack(side="left")
+        self.header_var = tk.StringVar(value="Shift Log - 2012 FJ Cruiser A750F")
+        ttk.Label(top, textvariable=self.header_var, font=("Segoe UI", 12, "bold")).pack(side="left")
         self.start_btn = ttk.Button(top, text="Start", command=self.on_start)
         self.start_btn.pack(side="left", padx=(16, 4))
         self.stop_btn = ttk.Button(top, text="Stop", command=self.on_stop, state="disabled")
@@ -125,6 +126,11 @@ class ShiftLogPanel(ttk.Frame):
     # -- state ----------------------------------------------------------------
 
     def set_vehicle(self, vid):
+        if vid == "fj":
+            self.header_var.set("Shift Log - 2012 FJ Cruiser A750F")
+        else:
+            other = {"xj": "1994 Cherokee XJ", "trx": "2023 Ram 1500 TRX"}.get(vid, str(vid))
+            self.header_var.set(f"Shift Log - FJ only (2012 FJ Cruiser A750F) - not available for {other}")
         if vid == "fj":
             self.notice_var.set("")
             self.notice.pack_forget()
