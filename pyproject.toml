@@ -49,6 +49,11 @@ py-modules = [
     "tuning_ui",
     "fj_simulator",
     "sim_ui",
+    "fj_plus_store",
+    "maintenance",
+    "trip_log",
+    "dtc_history",
+    "fj_plus_ui",
 ]
 
 [tool.setuptools.package-dir]

@@ -44,6 +44,7 @@ from reference_data import (
     NO_REFERENCE_MSG, format_dtc_detail, format_reference_text, list_sections,
     load_vehicle_reference, lookup_dtc,
 )
+from fj_plus_ui import FjPlusTabs
 import manuals
 
 # The vehicle used when --vehicle is not given (CLI and window).
@@ -289,17 +290,25 @@ class Worker(threading.Thread):
         elif cmd == "codes":
             if self.vehicle == "fj":
                 read_codes = []
+                read_entries = []
+                section = ""
                 for line in self.link.code_lines():
                     self.info(line)
+                    head = line.strip().lower()
+                    for key in ("stored", "pending", "permanent"):
+                        if head.startswith(key):
+                            section = key
                     parts = line.strip().split()
                     if parts and len(parts[0]) == 5 and parts[0][0] in "PBCU" and parts[0][1:].isalnum():
                         code = parts[0].upper()
+                        read_entries.append({"code": code, "status": section})
                         if code not in read_codes:
                             read_codes.append(code)
                         detail = format_dtc_detail(code, "fj", indent="    ")
                         if detail:
                             self.info(detail)
                 self.events.put(("dtc_read", read_codes))
+                self.events.put(("dtc_read_detail", read_entries))
             elif self.vehicle == "trx":
                 for line in self.link.code_lines():
                     self.info(line)
@@ -348,6 +357,11 @@ class Worker(threading.Thread):
             self.info("Running Auto Health Check (Mode 09, DTCs, Readiness, Freeze Frame, Mode 06)...")
             rep = run_health_check(self.link, self.vehicle, live_stats=arg)
             self.events.put(("health_check", rep))
+        elif cmd == "plus_status":
+            from pro_obd import read_all_dtcs
+            dtcs = read_all_dtcs(self.link, self.vehicle)
+            rd = read_im_readiness(self.link, self.vehicle)
+            self.events.put(("plus_status", {"dtcs": dtcs, "readiness": rd}))
         elif cmd == "readiness":
             rd = read_im_readiness(self.link, self.vehicle)
             self.events.put(("readiness", rd))
@@ -922,6 +936,9 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
     pro_tabs = ProTabsController(
         nb, root, worker, state, current_vehicle, say, get_live_stats=lambda: live_stats
     )
+    fj_plus = FjPlusTabs(
+        nb, root, worker, state, current_vehicle, say, get_port_label=lambda: port_var.get()
+    )
     nb.add(ref_tab, text="Reference")  # last tab, after the pro tabs
 
     # Ask tab: AI mechanic assistant (FJ manuals retrieval + OpenAI-compatible chat)
@@ -1039,6 +1056,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         live_stats.reset()
         pro_tabs.clear_views()
         shift_panel.set_vehicle(vid)
+        fj_plus.on_vehicle_changed(vid)
         presets = presets_for_vehicle(vid)
         preset_box["values"] = list(presets.keys())
         preset_var.set("Default")
@@ -1210,9 +1228,11 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                     pause_btn["state"] = "disabled"
                 pro_tabs.set_connected(data)
                 shift_panel.set_connected(data)
+                fj_plus.on_connected(data)
                 rate_var.set("Connected" if data else "Not connected")
             elif kind == "live":
                 state["live"] = data
+                fj_plus.on_live(data)
                 live_btn["text"] = "Stop live data" if data else "Start live data"
                 pause_btn["state"] = "normal" if data else "disabled"
                 if not data:
@@ -1239,6 +1259,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                 if errors and time.monotonic() - last_error_shown[0] > 5:
                     last_error_shown[0] = time.monotonic()
                     say("Not answering: " + "; ".join(errors))
+                fj_plus.on_values(values)
             elif kind == "ai_context":
                 if data:
                     ask_cache["freeze_frame"] = data.pop("freeze_frame", "")
@@ -1252,8 +1273,14 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                 except Exception:
                     pass
                 pro_tabs.update_health_check(data)
+                fj_plus.on_health_check(data)
             elif kind == "readiness":
                 pro_tabs.update_readiness(data)
+                fj_plus.on_readiness(data)
+            elif kind == "plus_status":
+                fj_plus.on_plus_status(data)
+                if data and data.get("readiness"):
+                    pro_tabs.update_readiness(data["readiness"])
             elif kind == "freeze_frame":
                 try:
                     import ai_assistant
@@ -1261,6 +1288,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                 except Exception:
                     pass
                 pro_tabs.update_freeze_frame(data)
+                fj_plus.on_freeze_frame(data)
             elif kind == "mode06":
                 pro_tabs.update_mode06(data)
             elif kind == "shift_state":
@@ -1269,9 +1297,13 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                 shift_panel.handle_sample(data)
             elif kind == "shift_events":
                 shift_panel.handle_events(data)
+            elif kind == "dtc_read_detail":
+                fj_plus.on_dtc_read(data)
             elif kind == "dtc_read":
                 last_read_dtcs.clear()
                 last_read_dtcs.extend(data)
+                if not getattr(fj_plus, "uses_dtc_detail", False):
+                    fj_plus.on_dtc_read(data)
                 if current_vehicle() == "fj":
                     rebuild_reference()
         root.after(50, pump)
@@ -1289,6 +1321,8 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         nb.select(ask_tab)
     elif initial_tab == "shift":
         nb.select(shift_panel)
+    elif initial_tab == "overview":
+        nb.select(fj_plus.overview_tab)
     pump()
     root.mainloop()
 

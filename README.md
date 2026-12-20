@@ -323,6 +323,17 @@ python pc/xj_scan.py --vehicle fj --cli DEMO --tuning unlock          # uses XJ_
 python pc/xj_scan.py --vehicle fj --cli DEMO --tuning apply /tmp/fj_tune.json --lock-password
 python pc/test_virtual_tuning.py
 ```
+## FJ Plus: Overview, Maintenance, Trips and DTC History
+
+The FJ Cruiser window adds four tabs on top of the existing Live Data, Health Check, I/M Readiness, Freeze Frame, Mode 06, Reference, and Ask tabs. Everything here is read-only: the scanner never writes to the ECU, and these tabs do not use the network. Data files live under `~/.config/xj-scanner/` (or `$XDG_CONFIG_HOME/xj-scanner/`). Tests can point that folder elsewhere with `XJ_SCANNER_CONFIG_DIR`.
+
+**Overview** is the first tab. It shows connection state (Not connected / Connected / DEMO, plus whether live data is running), a short vehicle summary (1GR-FE 4.0L V6, A750F 5-speed automatic, tires 295/75R17, axle 3.73), and large gauges for RPM, speed, coolant, ATF pan temperature, and battery voltage, with smaller tiles for gear, engine load, and throttle. Cards cover stored/pending/permanent DTC counts, I/M readiness (MIL, monitors complete, ready yes/no, incomplete monitors), maintenance items that are overdue or due soon, the last trip, and recent DTC history. **Refresh DTCs & readiness** reads Modes 03/07/0A and I/M readiness.
+
+**Maintenance** tracks the FJ schedule from the Reference maintenance section: tire rotation / minor inspection (5,000 mi / 6 months), engine oil and filter (10,000 mi / 12 months normal; severe service 5,000 mi), propeller shaft lubrication, air filters, drive belt inspection, ATF if severe use, coolant, spark plugs, and the inspect-only items from that same section. Set the odometer, add a service record (date, miles, notes, optional cost), and the table shows last done, next due, miles left, and status (`OVERDUE`, `DUE SOON`, `OK`, `NO RECORD`). Records and the odometer are stored in `maintenance.json`.
+
+**Trips** records a drive while live data is running. Start trip / Stop trip, then review duration, distance (integrated from vehicle speed), idle time, average speed, fuel used, and MPG. Fuel prefers PID 0x5E when the ECU reports it; otherwise the trip uses a MAF estimate (stoich 14.7:1, gasoline 745 g/L). Disconnecting auto-stops and saves an active trip. **Import session log...** builds a trip from a recorded `.jsonl` session. Trips are stored in `trips.json`; Export CSV / JSON writes a copy wherever you choose.
+
+**DTC History** keeps a local log of codes from Read fault codes, Health Check, and Refresh DTCs & readiness. Search and status filters update the table as you type. Selecting a row shows the reference lookup (meaning, likely causes, checks, source) and any freeze frame stored with that entry. **Record current codes** uses the existing Read fault codes command. History is stored in `dtc_history.json`. Clear history asks for confirmation first.
 
 ## What's in here
 
