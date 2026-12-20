@@ -157,6 +157,7 @@ FJ_PARAMS = [
     ObdParam(0x3F, "Catalyst temp B2S2", "°F", _cat_temp_f,                          True),
     ObdParam(0x2F, "Fuel level", "%",     _pct255,                                   True),
     ObdParam(0x42, "Battery voltage", "V", lambda d: round(_u16(d) / 1000, 2),       True),
+    ObdParam(0x49, "Accelerator pedal", "%", _pct255,                                False),
     ObdParam(0x46, "Ambient air temp", "°F", _temp_f,                                False),
     ObdParam(0x1F, "Engine run time", "s",  lambda d: _u16(d),                       False),
     ObdParam(0x5C, "Engine oil temp", "°F", _temp_f,                                 False),
@@ -195,8 +196,9 @@ def _support_payload(base):
 class FjModel:
     """1GR-FE on a repeating 30 s loop: idle, cruise, light acceleration.
 
-    MAP is always below baro (naturally aspirated). ATF temp, gear and lock-up
-    follow a plausible A750F pattern. Two simulated fault codes are stored.
+    MAP is always below baro (naturally aspirated). The drive follows a repeating
+    80 s A750F cycle: pull away, upshifts 1-2-3-4-5, lock-up, lift-foot downshifts,
+    a kickdown, and a stop. Two simulated fault codes are stored.
     """
 
     def __init__(self):
@@ -211,68 +213,126 @@ class FjModel:
         self._pending_codes = []
         self._codes_cleared = True
 
+    # Simulated drive cycle (seconds, mph, gear, throttle %, lock-up). The A750F
+    # shifts up as speed rises, locks the torque converter in 4th/5th, and
+    # downshifts on a lift or a kickdown. Loops every SHIFT_CYCLE_S seconds.
+    DRIVE_CYCLE = [
+        (0.0, 0.0, 1, 3, False),
+        (3.0, 0.0, 1, 3, False),
+        (4.0, 1.0, 1, 20, False),
+        (8.0, 12.0, 1, 22, False),
+        (8.3, 12.5, 2, 20, False),
+        (12.0, 22.0, 2, 22, False),
+        (12.3, 22.5, 3, 20, False),
+        (17.0, 33.0, 3, 22, False),
+        (17.3, 33.5, 4, 20, False),
+        (21.0, 41.0, 4, 18, False),
+        (22.0, 43.0, 4, 17, True),
+        (22.3, 43.5, 5, 16, True),
+        (30.0, 55.0, 5, 17, True),
+        (33.0, 57.0, 5, 16, True),
+        (34.0, 56.0, 5, 4, True),
+        (36.0, 52.0, 5, 3, False),
+        (38.0, 47.0, 5, 3, False),
+        (38.3, 46.5, 4, 3, False),
+        (41.0, 40.0, 4, 3, False),
+        (41.3, 39.5, 3, 3, False),
+        (43.0, 36.0, 3, 35, False),
+        (44.0, 38.0, 3, 60, False),
+        (46.0, 44.0, 3, 62, False),
+        (46.3, 44.5, 4, 58, False),
+        (49.0, 52.0, 4, 45, False),
+        (49.5, 53.0, 4, 40, True),
+        (51.0, 56.0, 4, 30, True),
+        (51.3, 56.5, 5, 28, True),
+        (55.0, 60.0, 5, 22, True),
+        (56.0, 60.0, 5, 70, False),
+        (56.3, 60.0, 3, 72, False),
+        (59.0, 64.0, 3, 65, False),
+        (59.3, 64.5, 4, 60, False),
+        (62.0, 68.0, 4, 40, True),
+        (65.0, 66.0, 4, 8, True),
+        (66.0, 62.0, 4, 4, False),
+        (68.0, 55.0, 4, 3, False),
+        (68.3, 54.0, 3, 3, False),
+        (71.0, 42.0, 3, 3, False),
+        (71.3, 41.0, 2, 3, False),
+        (74.0, 25.0, 2, 3, False),
+        (74.3, 22.0, 1, 8, False),
+        (77.0, 6.0, 1, 10, False),
+        (78.5, 0.0, 1, 3, False),
+        (80.0, 0.0, 1, 3, False),
+    ]
+    SHIFT_CYCLE_S = 80.0
+    # Engine rpm per mph for each A750F gear (3.520/2.042/1.400/1.000/0.716, axle ~3.73, P265/70R17).
+    RPM_PER_MPH = {1: 138.0, 2: 80.0, 3: 55.0, 4: 39.3, 5: 28.1}
+    SHIFT_BLEND_S = 0.7
+
+    def _drive(self, t):
+        """Interpolate the drive cycle at time t (seconds into the loop).
+
+        Returns mph, gear, throttle, lock-up and rpm. During the SHIFT_BLEND_S after a
+        gear change the rpm moves from the old gear's speed to the new gear's speed.
+        """
+        pts = self.DRIVE_CYCLE
+        i = 0
+        while i + 1 < len(pts) and pts[i + 1][0] <= t:
+            i += 1
+        t0, v0, gear, th0, lock = pts[i]
+        if i + 1 < len(pts):
+            t1, v1, _g, th1, _l = pts[i + 1]
+            u = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+        else:
+            v1, th1, u = v0, th0, 0.0
+        mph = v0 + (v1 - v0) * u
+        throttle = th0 + (th1 - th0) * u
+
+        def coupled(g, v, lk):
+            r = v * self.RPM_PER_MPH[g]
+            if not lk:
+                r *= 1.05  # torque converter slip when unlocked
+            return r
+
+        rpm = coupled(gear, mph, lock)
+        # gear change happens at the start of this segment if the previous point had another gear
+        if i > 0 and pts[i - 1][2] != gear and t - t0 < self.SHIFT_BLEND_S:
+            prev_gear, prev_lock = pts[i - 1][2], pts[i - 1][4]
+            b = (t - t0) / self.SHIFT_BLEND_S
+            rpm = coupled(prev_gear, mph, prev_lock) * (1 - b) + coupled(gear, mph, lock) * b
+        if mph < 1.0:
+            rpm = 700.0 + 40.0 * min(1.0, throttle / 20.0) if throttle > 6 else 700.0
+        else:
+            rpm = max(rpm, 750.0)
+        return mph, gear, throttle, lock, rpm
+
     def scene(self):
-        phase = (time.monotonic() - self.t0) % 30
+        t = (time.monotonic() - self.t0) % self.SHIFT_CYCLE_S
+        mph, gear, throttle, lock, rpm = self._drive(t)
         baro = 100  # kPa
-        if phase < 10:
-            # idle
-            rich = int(phase * 4) % 2 == 0
-            return {
-                "phase": "idle",
-                "rpm": 700, "mph": 0, "coolant_f": 190, "iat_f": 95,
-                "load": 15, "throttle": 4, "map": 33, "baro": baro,
-                "timing": 10, "maf": 4.2,
-                "stft1": -1.0 if rich else 1.2, "ltft1": 2.4,
-                "stft2": 0.8 if rich else -0.9, "ltft2": 1.8,
-                "lambda1": 0.98 if rich else 1.03,
-                "lambda2": 0.99 if rich else 1.02,
-                "o2v1": 0.80 if rich else 0.12,
-                "o2v2": 0.76 if rich else 0.14,
-                "cat11_f": 920, "cat21_f": 940, "cat12_f": 870, "cat22_f": 890,
-                "fuel": 68, "volts": 14.1, "oil_f": 185, "ambient_f": 72,
-                "run_time": int(phase) + 60,
-                "atf_f": 155, "gear": 1, "lockup": False,
-            }
-        if phase < 22:
-            # cruise
-            u = (phase - 10) / 12
-            return {
-                "phase": "cruise",
-                "rpm": 1800 + 600 * u, "mph": 45 + 25 * u,
-                "coolant_f": 192, "iat_f": 90,
-                "load": 30 + 15 * u, "throttle": 18 + 10 * u,
-                "map": 60 + 20 * u, "baro": baro,
-                "timing": 22 - 2 * u, "maf": 18 + 25 * u,
-                "stft1": 0.8, "ltft1": 2.4, "stft2": -0.4, "ltft2": 1.8,
-                "lambda1": 1.00, "lambda2": 1.01,
-                "o2v1": 0.45, "o2v2": 0.42,
-                "cat11_f": 1050 + 80 * u, "cat21_f": 1070 + 80 * u,
-                "cat12_f": 980 + 60 * u, "cat22_f": 1000 + 60 * u,
-                "fuel": 68, "volts": 14.2, "oil_f": 195, "ambient_f": 72,
-                "run_time": int(phase) + 60,
-                "atf_f": 165 + 15 * u,
-                "gear": 3 if u < 0.33 else (4 if u < 0.66 else 5),
-                "lockup": u > 0.5,
-            }
-        # light acceleration
-        u = (phase - 22) / 8
+        moving = mph >= 1.0
+        thr = max(0.0, min(100.0, throttle))
+        load = max(8.0, min(95.0, 12.0 + thr * 0.9 + (rpm - 700) / 200.0))
+        rich = int(t * 4) % 2 == 0
+        phase = "idle" if not moving else ("accel" if thr >= 30 else ("decel" if thr < 10 else "cruise"))
         return {
-            "phase": "accel",
-            "rpm": 2500 + 1500 * u, "mph": 20 + 25 * u,
-            "coolant_f": 193, "iat_f": 92,
-            "load": 50 + 30 * u, "throttle": 40 + 30 * u,
-            "map": 85 + 10 * u, "baro": baro,
-            "timing": 20 - 5 * u, "maf": 35 + 25 * u,
-            "stft1": -2.4, "ltft1": 2.4, "stft2": -1.8, "ltft2": 1.8,
-            "lambda1": 0.88 + 0.02 * u, "lambda2": 0.89 + 0.02 * u,
-            "o2v1": 0.78, "o2v2": 0.74,
-            "cat11_f": 1200 + 100 * u, "cat21_f": 1220 + 100 * u,
-            "cat12_f": 1150 + 80 * u, "cat22_f": 1170 + 80 * u,
-            "fuel": 67, "volts": 14.3, "oil_f": 196, "ambient_f": 72,
-            "run_time": int(phase) + 60,
-            "atf_f": 180 + 10 * u,
-            "gear": 2 if u < 0.3 else 3,
-            "lockup": False,
+            "phase": phase,
+            "rpm": round(rpm), "mph": round(mph, 1), "coolant_f": 191, "iat_f": 92,
+            "load": round(load, 1), "throttle": round(thr, 1),
+            "pedal": round(min(100.0, thr * 0.92 + 1.5), 1),
+            "map": int(min(96, 32 + thr * 0.85 + (10 if moving else 0))), "baro": baro,
+            "timing": round(24 - thr * 0.15, 1), "maf": round(4.0 + rpm * load / 9000.0, 2),
+            "stft1": -1.0 if rich else 1.2, "ltft1": 2.4,
+            "stft2": 0.8 if rich else -0.9, "ltft2": 1.8,
+            "lambda1": 0.98 if rich else 1.03,
+            "lambda2": 0.99 if rich else 1.02,
+            "o2v1": 0.80 if rich else 0.12,
+            "o2v2": 0.76 if rich else 0.14,
+            "cat11_f": 950 + int(load * 3), "cat21_f": 970 + int(load * 3),
+            "cat12_f": 890 + int(load * 2), "cat22_f": 910 + int(load * 2),
+            "fuel": 68, "volts": 14.2, "oil_f": 192, "ambient_f": 72,
+            "run_time": int(t) + 60,
+            "atf_f": 160 + min(20.0, t / 4.0),
+            "gear": gear, "lockup": lock,
         }
 
     def request(self, payload):
@@ -460,6 +520,7 @@ class FjModel:
             0x42: bytes([int(s["volts"] * 1000) >> 8, int(s["volts"] * 1000) & 0xFF]),
             0x4D: bytes([0x00, 0x18]) if self._stored_codes else bytes([0x00, 0x00]),
             0x4E: bytes([0x10, 0x18]) if self._stored_codes else bytes([0x00, 0x00]),
+            0x49: bytes([_pct_byte(s.get("pedal", s["throttle"]))]),
             0x46: bytes([_temp_byte(s["ambient_f"])]),
             0x5C: bytes([_temp_byte(s["oil_f"])]),
         }
@@ -682,6 +743,17 @@ class FjLink:
         if param_id == ENH_GEAR:
             return raw[2]
         return 1 if (raw[3] >> 7) & 1 else 0
+
+    def read_gear_lockup(self):
+        """One 21 85 request returning (gear, lock-up 0/1). Used by the Shift Log to poll fast."""
+        if self.demo:
+            time.sleep(0.012)
+        if isinstance(self.transport, ElmTransport):
+            self._set_header_elm("7E0")
+        raw = self.request(bytes([0x21, 0x85]))
+        if len(raw) < 4 or raw[0] != 0x61 or raw[1] != 0x85:
+            raise LinkError(f"Unexpected reply to 21 85: {hexs(raw)}")
+        return raw[2], (1 if (raw[3] >> 7) & 1 else 0)
 
     def read_dtcs(self, mode):
         """Read stored (03), pending (07), or permanent (0A) fault codes."""

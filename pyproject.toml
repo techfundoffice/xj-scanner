@@ -43,6 +43,8 @@ py-modules = [
     "manuals_ui",
     "ai_assistant",
     "ai_ui",
+    "shift_log",
+    "shift_ui",
 ]
 
 [tool.setuptools.package-dir]
