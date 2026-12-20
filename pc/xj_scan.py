@@ -956,6 +956,42 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
     ask_panel = AskPanel(ask_tab, get_snapshot=ai_snapshot, say=say)
     ask_panel.pack(fill="both", expand=True)
 
+    # Tuning tab: virtual FJ Cruiser calibration editor (simulation only)
+    tuning_tab = ttk.Frame(nb, padding=2)
+    nb.add(tuning_tab, text="Tuning")
+    from tuning_ui import TuningPanel
+    from virtual_tuning import VirtualFJEcu
+    from sim_ui import SimulationPanel
+    shared_ecu = VirtualFJEcu()
+    tuning_panel = TuningPanel(
+        tuning_tab, get_vehicle=current_vehicle, get_port=lambda: port_var.get(), say=say,
+        ecu=shared_ecu,
+    )
+    tuning_panel.pack(fill="both", expand=True)
+
+    sim_tab = ttk.Frame(nb, padding=2)
+    nb.add(sim_tab, text="Simulation")
+
+    def inject_sim_telemetry(snap):
+        if current_vehicle() != "fj" or not isinstance(snap, dict):
+            return
+        for pid, value in snap.items():
+            st = live_stats.update(pid, value)
+            iid = str(pid)
+            if table.exists(iid):
+                table.set(iid, "value", value)
+                table.set(iid, "min", _fmt_stat(st["min"]))
+                table.set(iid, "max", _fmt_stat(st["max"]))
+                table.set(iid, "avg", _fmt_stat(st["avg"]))
+        if not state["paused"]:
+            rate_var.set("Simulation feed")
+
+    sim_panel = SimulationPanel(
+        sim_tab, ecu=shared_ecu, get_vehicle=current_vehicle,
+        on_telemetry=inject_sim_telemetry, say=say,
+    )
+    sim_panel.pack(fill="both", expand=True)
+
     def selected_pids():
         return [p.pid for p in param_list() if pick_vars.get(p.pid) and pick_vars[p.pid].get()]
 
@@ -1010,6 +1046,8 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         rebuild_picks()
         last_read_dtcs.clear()
         rebuild_reference()
+        tuning_panel.refresh_vehicle()
+        sim_panel.refresh_vehicle()
         if vid == "trx":
             say(SGW_SHORT)
 
@@ -1316,6 +1354,11 @@ def main():
     ap.add_argument("--ask", metavar="QUESTION", default=None,
                     help="ask the AI mechanic assistant (uses the manuals index; add --cli PORT or --cli DEMO "
                          "to include live data, DTCs and freeze frame; --json for machine-readable output)")
+    ap.add_argument("--tuning", nargs="*", default=None, metavar="ACTION",
+                    help="FJ virtual tuning CLI: show, unlock, export PATH, import PATH, apply PATH, "
+                         "recommend-tires [TIRE], context [query...]")
+    ap.add_argument("--lock-password", action="store_true",
+                    help="with --tuning: disable Experimental Test Vehicle mode and require password unlock")
     ap.add_argument("--page", type=int, default=None, help="with --manuals open: open the PDF at this page")
     ap.add_argument("--install-shortcut", action="store_true",
                     help="create desktop/Start-Menu launchers for XJ Scan (Jeep) and XJ Scan (TRX)")
@@ -1369,6 +1412,18 @@ def main():
                                                  args.can_clock, playback=args.playback))
         except LinkError as e:
             sys.exit(f"ERROR: {e}")
+    if args.tuning is not None:
+        import virtual_tuning
+        rc = virtual_tuning.run_tuning_cli(
+            actions=args.tuning,
+            port=args.cli or "DEMO",
+            vehicle=args.vehicle,
+            json_mode=args.json,
+            experimental_mode=not args.lock_password,
+        )
+        if rc != 0:
+            sys.exit(rc)
+        return
 
     if args.playback:
         pl = SessionPlayer(args.playback)

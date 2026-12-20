@@ -1,0 +1,255 @@
+{
+  "vehicle": "2012 Toyota FJ Cruiser (1GR-FE 4.0L V6 / A750F 5-Speed Auto)",
+  "vehicle_id": "fj",
+  "simulation_only": true,
+  "disclaimer": "Representative / for simulation, not Toyota factory data. Do not use to flash a real ECU.",
+  "enhanced_pids": [
+    {
+      "id": "FJ_ATF_PAN_T",
+      "name": "ATF pan temp (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 82",
+      "note": "Toyota Mode 21 PID already defined in pc/fj_enhanced_pids.json. Bytes 0-1 of the response: ATF pan temperature."
+    },
+    {
+      "id": "FJ_ATF_TQC_T",
+      "name": "ATF torque converter temp (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 82",
+      "note": "Toyota Mode 21 PID already defined in pc/fj_enhanced_pids.json. Bytes 2-3 of the response: torque converter ATF temperature."
+    },
+    {
+      "id": "FJ_GEAR",
+      "name": "Gear (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 85",
+      "note": "Toyota Mode 21 PID already defined in pc/fj_enhanced_pids.json. First data byte is current gear 1-5."
+    },
+    {
+      "id": "FJ_TQC_LOCKUP",
+      "name": "Torque converter lock-up (Toyota enhanced)",
+      "header": "7E0",
+      "response_id": "7E8",
+      "command": "21 85",
+      "note": "Toyota Mode 21 PID already defined in pc/fj_enhanced_pids.json. Bit 7 of the second data byte is TCC lock-up (1=locked, 0=open)."
+    }
+  ],
+  "manual_search_topics": ["A750F", "automatic transmission", "shift", "torque converter", "ATF", "1GR-FE"],
+  "throttle_breakpoints": [0, 15, 30, 50, 70, 85, 100],
+  "maps": {
+    "shift_upshift": {
+      "label": "Upshift Schedule (mph vs Throttle %)",
+      "category": "Transmission",
+      "unit": "mph",
+      "x_label": "Throttle %",
+      "x_values": [0, 15, 30, 50, 70, 85, 100],
+      "min": 5.0,
+      "max": 120.0,
+      "rows": {
+        "1-2": [12.0, 14.0, 18.0, 24.0, 32.0, 38.0, 42.0],
+        "2-3": [22.0, 26.0, 32.0, 40.0, 50.0, 58.0, 64.0],
+        "3-4": [35.0, 40.0, 48.0, 58.0, 70.0, 80.0, 88.0],
+        "4-5": [48.0, 54.0, 62.0, 74.0, 88.0, 98.0, 108.0]
+      }
+    },
+    "shift_downshift": {
+      "label": "Downshift Schedule (mph vs Throttle %)",
+      "category": "Transmission",
+      "unit": "mph",
+      "x_label": "Throttle %",
+      "x_values": [0, 15, 30, 50, 70, 85, 100],
+      "min": 3.0,
+      "max": 115.0,
+      "rows": {
+        "2-1": [8.0, 9.0, 11.0, 15.0, 20.0, 24.0, 28.0],
+        "3-2": [16.0, 18.0, 22.0, 28.0, 36.0, 42.0, 48.0],
+        "4-3": [26.0, 30.0, 36.0, 44.0, 54.0, 62.0, 70.0],
+        "5-4": [38.0, 42.0, 48.0, 58.0, 70.0, 80.0, 88.0]
+      }
+    },
+    "tcc_lockup": {
+      "label": "TCC Lock-Up Schedule (mph vs Throttle %)",
+      "category": "Transmission",
+      "unit": "mph",
+      "x_label": "Throttle %",
+      "x_values": [0, 15, 30, 50, 70, 85, 100],
+      "min": 15.0,
+      "max": 115.0,
+      "rows": {
+        "3rd Apply": [28.0, 32.0, 38.0, 46.0, 54.0, 60.0, 66.0],
+        "3rd Release": [24.0, 27.0, 32.0, 38.0, 46.0, 52.0, 58.0],
+        "4th Apply": [38.0, 42.0, 50.0, 58.0, 68.0, 76.0, 82.0],
+        "4th Release": [32.0, 36.0, 42.0, 50.0, 58.0, 66.0, 72.0],
+        "5th Apply": [48.0, 52.0, 60.0, 70.0, 80.0, 88.0, 96.0],
+        "5th Release": [42.0, 46.0, 52.0, 60.0, 70.0, 78.0, 86.0]
+      }
+    },
+    "line_pressure": {
+      "label": "Shift Firmness / Line Pressure Offset (% vs Throttle %)",
+      "category": "Transmission",
+      "unit": "%",
+      "x_label": "Throttle %",
+      "x_values": [0, 15, 30, 50, 70, 85, 100],
+      "min": -20.0,
+      "max": 35.0,
+      "rows": {
+        "1-2": [-8.0, -4.0, 0.0, 6.0, 12.0, 18.0, 24.0],
+        "2-3": [-6.0, -2.0, 2.0, 8.0, 14.0, 20.0, 26.0],
+        "3-4": [-4.0, 0.0, 4.0, 10.0, 16.0, 22.0, 28.0],
+        "4-5": [-2.0, 2.0, 6.0, 12.0, 18.0, 24.0, 30.0]
+      }
+    },
+    "throttle_torque": {
+      "label": "Throttle / Torque Response (% Requested Torque vs Pedal %)",
+      "category": "Engine & Chassis",
+      "unit": "%",
+      "x_label": "Pedal %",
+      "x_values": [0, 15, 30, 50, 70, 85, 100],
+      "min": 0.0,
+      "max": 100.0,
+      "rows": {
+        "Low RPM (<2000)": [0.0, 12.0, 26.0, 48.0, 70.0, 86.0, 100.0],
+        "Mid RPM (2000-3500)": [0.0, 15.0, 32.0, 54.0, 75.0, 90.0, 100.0],
+        "High RPM (>3500)": [0.0, 16.0, 34.0, 58.0, 78.0, 92.0, 100.0]
+      }
+    },
+    "fuel_afr": {
+      "label": "Fuel / AFR Target (Lambda vs RPM)",
+      "category": "Engine & Chassis",
+      "unit": "lambda",
+      "x_label": "RPM",
+      "x_values": [800, 1500, 2200, 3000, 4000, 5000, 5600],
+      "min": 0.72,
+      "max": 1.15,
+      "rows": {
+        "Cruise (25% Load)": [1.00, 1.00, 1.00, 1.00, 0.99, 0.98, 0.97],
+        "Part Load (50%)": [1.00, 0.99, 0.98, 0.96, 0.94, 0.92, 0.90],
+        "High Load (80%)": [0.96, 0.93, 0.90, 0.88, 0.86, 0.84, 0.83],
+        "WOT (100% Load)": [0.92, 0.89, 0.86, 0.84, 0.82, 0.80, 0.79]
+      }
+    },
+    "ignition_timing": {
+      "label": "Ignition / Spark Timing (°BTDC vs RPM)",
+      "category": "Engine & Chassis",
+      "unit": "deg",
+      "x_label": "RPM",
+      "x_values": [800, 1500, 2200, 3000, 4000, 5000, 5600],
+      "min": -10.0,
+      "max": 48.0,
+      "rows": {
+        "Low Load (25%)": [14.0, 22.0, 28.0, 32.0, 34.0, 35.0, 35.0],
+        "Mid Load (50%)": [12.0, 18.0, 23.0, 27.0, 29.0, 30.0, 30.0],
+        "High Load (80%)": [10.0, 14.0, 18.0, 21.0, 23.0, 24.0, 25.0],
+        "WOT (100% Load)": [8.0, 11.0, 15.0, 18.0, 20.0, 22.0, 23.0]
+      }
+    },
+    "vvt_cam_timing": {
+      "label": "Dual VVT-i Cam Timing (° vs RPM)",
+      "category": "Engine & Chassis",
+      "unit": "deg",
+      "x_label": "RPM",
+      "x_values": [800, 1500, 2200, 3000, 4000, 5000, 5600],
+      "min": -10.0,
+      "max": 50.0,
+      "rows": {
+        "Intake Cam Advance (Part Load)": [0.0, 12.0, 24.0, 30.0, 28.0, 20.0, 12.0],
+        "Intake Cam Advance (WOT)": [0.0, 15.0, 28.0, 34.0, 32.0, 24.0, 16.0],
+        "Exhaust Cam Retard (Part Load)": [0.0, 8.0, 16.0, 20.0, 18.0, 12.0, 6.0],
+        "Exhaust Cam Retard (WOT)": [0.0, 10.0, 18.0, 22.0, 20.0, 14.0, 8.0]
+      }
+    },
+    "idle_control": {
+      "label": "Idle Control Target (RPM vs Coolant Temp °F)",
+      "category": "Engine & Chassis",
+      "unit": "RPM",
+      "x_label": "Coolant Temp (°F)",
+      "x_values": [-10, 20, 50, 85, 120, 160, 195],
+      "min": 500.0,
+      "max": 2200.0,
+      "rows": {
+        "Park / Neutral Target": [1650.0, 1450.0, 1250.0, 1050.0, 850.0, 720.0, 680.0],
+        "In-Gear (Drive) Target": [1400.0, 1250.0, 1050.0, 900.0, 750.0, 650.0, 600.0],
+        "A/C On Target": [1650.0, 1500.0, 1300.0, 1100.0, 900.0, 780.0, 750.0]
+      }
+    },
+    "cold_start_enrichment": {
+      "label": "Cold-Start Fuel Enrichment (% vs Coolant Temp °F)",
+      "category": "Engine & Chassis",
+      "unit": "%",
+      "x_label": "Coolant Temp (°F)",
+      "x_values": [-10, 20, 50, 85, 120, 160, 195],
+      "min": 0.0,
+      "max": 120.0,
+      "rows": {
+        "Cranking Enrichment": [85.0, 62.0, 40.0, 22.0, 10.0, 3.0, 0.0],
+        "Post-Start Enrichment": [48.0, 35.0, 22.0, 12.0, 5.0, 1.0, 0.0]
+      }
+    },
+    "knock_correction": {
+      "label": "Knock Correction / Retard Limits (° vs RPM)",
+      "category": "Engine & Chassis",
+      "unit": "deg",
+      "x_label": "RPM",
+      "x_values": [800, 1500, 2200, 3000, 4000, 5000, 5600],
+      "min": 0.0,
+      "max": 18.0,
+      "rows": {
+        "Max Knock Retard": [6.0, 8.0, 10.0, 12.0, 12.0, 10.0, 10.0],
+        "Fine Learning Limit": [3.0, 4.0, 5.0, 6.0, 6.0, 5.0, 5.0]
+      }
+    },
+    "vsc_atrac": {
+      "label": "Traction / Stability (VSC & A-TRAC Slip Threshold % vs Speed mph)",
+      "category": "Engine & Chassis",
+      "unit": "% slip",
+      "x_label": "Speed (mph)",
+      "x_values": [5, 15, 25, 40, 55, 70, 85],
+      "min": 1.0,
+      "max": 40.0,
+      "rows": {
+        "VSC Intervention Slip": [12.0, 10.0, 8.0, 6.0, 5.0, 4.5, 4.0],
+        "A-TRAC Brake Lock Slip": [6.0, 7.0, 8.0, 10.0, 12.0, 15.0, 18.0],
+        "TRAC Throttle Cut Slip": [10.0, 9.0, 7.5, 6.0, 5.0, 4.5, 4.0]
+      }
+    }
+  },
+  "drivetrain": {
+    "stock_tire_size": "265/70R17",
+    "stock_tire_diameter_in": 31.61,
+    "default_tire_size": "295/75R17",
+    "default_tire_diameter_in": 34.42,
+    "stock_final_drive": 3.73,
+    "default_final_drive": 3.73,
+    "common_final_drives": [3.73, 4.10, 4.56, 4.88],
+    "primary_calibration_id": ""
+  },
+  "real_world_flash_backend": {
+    "name": "VF Tuner (OVTune) WiFlash",
+    "notes": "VF Tuner (OVTune) with the WiFlash OBDII interface and Windows software (~99 Laptop+Phone kit) is the documented real-world flash tool for 2010-2014 FJ Cruiser 1GR-FE/A750F PCM/TCM shift-point reprogramming. HP Tuners does NOT support the 2010+ FJ PCM.",
+    "vehicle_selector_url": "https://vftuner.com/pages/new-supported-vehicle-list",
+    "setup_guide_url": "https://vftuner.com/pages/end-user-tuning",
+    "ecu_id_manual_url": "https://cdn.shopify.com/s/files/1/0885/5830/files/ECU_ID_Identification_Manual_PDF.pdf?v=1702466651",
+    "requires_primary_cal_id_verification": true
+  },
+  "limiters": {
+    "rev_limiter_rpm": {
+      "label": "Rev Limiter",
+      "unit": "RPM",
+      "stock": 5600,
+      "min": 4500,
+      "max": 6500,
+      "step": 50
+    },
+    "speed_limiter_mph": {
+      "label": "Vehicle Speed Limiter",
+      "unit": "mph",
+      "stock": 112,
+      "min": 60,
+      "max": 130,
+      "step": 1
+    }
+  }
+}
