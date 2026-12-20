@@ -44,6 +44,7 @@ from reference_data import (
     NO_REFERENCE_MSG, format_dtc_detail, format_reference_text, list_sections,
     load_vehicle_reference, lookup_dtc,
 )
+import manuals
 
 # The vehicle used when --vehicle is not given (CLI and window).
 DEFAULT_VEHICLE = "fj"
@@ -299,6 +300,24 @@ class Worker(threading.Thread):
                 self.info(self.link.raw_request(arg))
             else:
                 self.info(f"Sent {hexs(arg)}  ->  received {hexs(self.link.raw_send(arg)) or 'nothing'}")
+        elif cmd == "ai_context":
+            if self.link is None:
+                self.events.put(("ai_context", None))
+            else:
+                ctx = {}
+                try:
+                    from pro_obd import read_all_dtcs
+                    dtcs = read_all_dtcs(self.link, self.vehicle)
+                    for key in ("stored", "pending", "permanent"):
+                        ctx[key] = [f"{d['code']} {d.get('description', '')}".strip() for d in dtcs.get(key, [])]
+                except Exception:
+                    pass
+                try:
+                    import ai_assistant
+                    ctx["freeze_frame"] = ai_assistant.describe_freeze_frame(read_freeze_frame(self.link, self.vehicle))
+                except Exception:
+                    pass
+                self.events.put(("ai_context", ctx))
         elif cmd == "health_check":
             self.info("Running Auto Health Check (Mode 09, DTCs, Readiness, Freeze Frame, Mode 06)...")
             rep = run_health_check(self.link, self.vehicle, live_stats=arg)
@@ -639,9 +658,54 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         ref_text.tag_bind(tag_name, "<Leave>", lambda _e: ref_text.config(cursor=""))
         ref_text.insert("end", url, (tag_name,))
 
+    manuals_panel = {"panel": None}
+
+    def _show_manuals_panel(show):
+        if show:
+            if manuals_panel["panel"] is None:
+                from manuals_ui import ManualsPanel
+                manuals_panel["panel"] = ManualsPanel(ref_right, say=say)
+            ref_scroll.pack_forget()
+            ref_text.pack_forget()
+            manuals_panel["panel"].pack(fill="both", expand=True)
+        else:
+            if manuals_panel["panel"] is not None:
+                manuals_panel["panel"].pack_forget()
+            if not ref_scroll.winfo_manager():
+                ref_scroll.pack(side="right", fill="y")
+                ref_text.pack(side="left", fill="both", expand=True)
+
+    def _insert_action(label, func):
+        tag_name = f"act_{len(ref_text.tag_names())}"
+        ref_text.tag_configure(tag_name, foreground="#0055aa", underline=True)
+        ref_text.tag_bind(tag_name, "<Button-1>", lambda _e: func())
+        ref_text.tag_bind(tag_name, "<Enter>", lambda _e: ref_text.config(cursor="hand2"))
+        ref_text.tag_bind(tag_name, "<Leave>", lambda _e: ref_text.config(cursor=""))
+        ref_text.insert("end", label, (tag_name,))
+
+    def _insert_section_links(key, vid):
+        if vid != "fj":
+            return
+        links = manuals.section_links(key, vid)
+        if not links:
+            return
+        ref_text.insert("end", "Manual pages: ", "label")
+        for i, link in enumerate(links):
+            if i:
+                ref_text.insert("end", "   ")
+            doc = manuals.find_document(link["doc"])
+            _insert_action(link["label"], lambda d=doc, pg=link.get("page"): manuals.open_document(d, pg))
+        ref_text.insert("end", "\n\n")
+
     def render_reference_section(*_args):
         vid = current_vehicle()
         ref = load_vehicle_reference(vid)
+        sel0 = ref_sections_list.curselection()
+        if ref and ref_section_keys and sel0 and sel0[0] < len(ref_section_keys) \
+                and ref_section_keys[sel0[0]] == "__manuals__":
+            _show_manuals_panel(True)
+            return
+        _show_manuals_panel(False)
         ref_text.config(state="normal")
         ref_text.delete("1.0", "end")
         if not ref or not ref_section_keys:
@@ -699,6 +763,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         else:
             sec = ref.get("sections", {}).get(key, {})
             ref_text.insert("end", f"{sec.get('title', key)}\n\n", "heading")
+            _insert_section_links(key, vid)
             shown = 0
             for item in sec.get("items", []):
                 blob = " ".join(str(v) for v in item.values()).lower()
@@ -727,7 +792,22 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                         ref_text.insert("end", f"  Remedy: {item['remedy']}\n")
                     ref_text.insert("end", "  Source: ", "muted")
                     _insert_link(item["source"])
-                    ref_text.insert("end", "\n\n")
+                    ref_text.insert("end", "\n")
+                    pdata = manuals.load_pdf_data(vid)
+                    if pdata:
+                        camp = next((c for c in pdata.get("recall_campaigns", [])
+                                     if c["campaign"] == item["campaign"]), None)
+                        if camp and camp["documents"]:
+                            ref_text.insert("end", "  Recall PDFs: ", "muted")
+                            by_id = {d["id"]: d for d in pdata.get("recall_documents", [])}
+                            for j, did in enumerate(camp["documents"]):
+                                if j:
+                                    ref_text.insert("end", " | ", "muted")
+                                d = by_id.get(did)
+                                if d:
+                                    _insert_action(d["doc_type"], lambda dd=d: manuals.open_document(dd))
+                            ref_text.insert("end", "\n")
+                    ref_text.insert("end", "\n")
                 else:
                     ref_text.insert("end", f"{item['label']}: ", "label")
                     ref_text.insert("end", f"{item['value']}\n")
@@ -766,6 +846,9 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         for k, title in list_sections(vid):
             ref_section_keys.append(k)
             ref_sections_list.insert("end", title)
+            if k == "recalls_tsbs" and vid == "fj" and manuals.load_pdf_data("fj"):
+                ref_section_keys.append("__manuals__")
+                ref_sections_list.insert("end", "Manuals & PDFs")
         if ref_section_keys:
             ref_sections_list.selection_set(0)
         render_reference_section()
@@ -791,6 +874,33 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         nb, root, worker, state, current_vehicle, say, get_live_stats=lambda: live_stats
     )
     nb.add(ref_tab, text="Reference")  # last tab, after the pro tabs
+
+    # Ask tab: AI mechanic assistant (FJ manuals retrieval + OpenAI-compatible chat)
+    ask_tab = ttk.Frame(nb, padding=2)
+    nb.add(ask_tab, text="Ask")
+    ask_cache = {"dtcs": {}, "freeze_frame": "", "health_read": False}
+
+    def ai_snapshot():
+        snap = {"vehicle": current_vehicle(), "connected": bool(state["connected"]),
+                "demo": port_var.get().startswith("DEMO")}
+        if not state["connected"]:
+            return snap
+        live = []
+        for iid in table.get_children():
+            vals = table.item(iid, "values")
+            if vals and str(vals[0]) not in ("", "-"):
+                live.append((table.item(iid, "text") or iid, vals[0], vals[4] if len(vals) > 4 else ""))
+        snap["live"] = live
+        snap.update(ask_cache["dtcs"])
+        if not ask_cache["dtcs"] and last_read_dtcs:
+            snap["stored"] = list(last_read_dtcs)
+        if ask_cache["freeze_frame"]:
+            snap["freeze_frame"] = ask_cache["freeze_frame"]
+        return snap
+
+    from ai_ui import AskPanel
+    ask_panel = AskPanel(ask_tab, get_snapshot=ai_snapshot, say=say)
+    ask_panel.pack(fill="both", expand=True)
 
     def selected_pids():
         return [p.pid for p in param_list() if pick_vars.get(p.pid) and pick_vars[p.pid].get()]
@@ -993,6 +1103,11 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                 say(data)
             elif kind == "connected":
                 state["connected"] = data
+                if data:
+                    worker.commands.put(("ai_context", None))
+                else:
+                    ask_cache["dtcs"] = {}
+                    ask_cache["freeze_frame"] = ""
                 connect_btn["text"] = "Disconnect" if data else "Connect"
                 for b in (live_btn, codes_btn, erase_btn, raw_btn, log_btn):
                     b["state"] = "normal" if data else "disabled"
@@ -1030,11 +1145,27 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                 if errors and time.monotonic() - last_error_shown[0] > 5:
                     last_error_shown[0] = time.monotonic()
                     say("Not answering: " + "; ".join(errors))
+            elif kind == "ai_context":
+                if data:
+                    ask_cache["freeze_frame"] = data.pop("freeze_frame", "")
+                    ask_cache["dtcs"] = data
             elif kind == "health_check":
+                ask_cache["dtcs"] = {k: [f"{d['code']} {d.get('description', '')}".strip() for d in v]
+                                    for k, v in (data.get("dtcs") or {}).items() if isinstance(v, list)}
+                try:
+                    import ai_assistant
+                    ask_cache["freeze_frame"] = ai_assistant.describe_freeze_frame(data.get("freeze_frame"))
+                except Exception:
+                    pass
                 pro_tabs.update_health_check(data)
             elif kind == "readiness":
                 pro_tabs.update_readiness(data)
             elif kind == "freeze_frame":
+                try:
+                    import ai_assistant
+                    ask_cache["freeze_frame"] = ai_assistant.describe_freeze_frame(data)
+                except Exception:
+                    pass
                 pro_tabs.update_freeze_frame(data)
             elif kind == "mode06":
                 pro_tabs.update_mode06(data)
@@ -1054,6 +1185,8 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         say("1) Pick the Arduino's COM port (or DEMO), 2) Connect, 3) Start live data.")
     if initial_tab == "reference":
         nb.select(ref_tab)
+    elif initial_tab == "ask":
+        nb.select(ask_tab)
     pump()
     root.mainloop()
 
@@ -1103,6 +1236,17 @@ def main():
                     help="play back a recorded .jsonl session log in the terminal and exit")
     ap.add_argument("--reference", nargs="?", const="all", default=None, metavar="SECTION",
                     help="print mechanic reference for the selected vehicle (optional section name, e.g. fluids, dtcs) and exit")
+    ap.add_argument("--manuals", nargs="*", default=None, metavar="ACTION",
+                    help="FJ only: list manuals/PDFs (--manuals or --manuals list [WORDS]), "
+                         "--manuals open ID [--page N], --manuals download ID, --manuals download-all, "
+                         "--manuals ingest [ID|all], --manuals search QUERY [--limit N] [--json], "
+                         "--manuals export-jsonl PATH, --manuals index-stats")
+    ap.add_argument("--limit", type=int, default=5, help="with --manuals search: maximum results (default 5)")
+    ap.add_argument("--json", action="store_true", help="with --manuals search/ingest or --ask: machine-readable JSON output")
+    ap.add_argument("--ask", metavar="QUESTION", default=None,
+                    help="ask the AI mechanic assistant (uses the manuals index; add --cli PORT or --cli DEMO "
+                         "to include live data, DTCs and freeze frame; --json for machine-readable output)")
+    ap.add_argument("--page", type=int, default=None, help="with --manuals open: open the PDF at this page")
     ap.add_argument("--install-shortcut", action="store_true",
                     help="create desktop/Start-Menu launchers for XJ Scan (Jeep) and XJ Scan (TRX)")
     ap.add_argument("--uninstall-shortcut", action="store_true",
@@ -1122,6 +1266,27 @@ def main():
     if args.reference is not None:
         print(format_reference_text(args.vehicle, None if args.reference == "all" else args.reference))
         return
+
+    if args.ask is not None:
+        import ai_assistant
+
+        def _open(port):
+            if args.vehicle == "trx":
+                return open_trx(port, args.adapter, lambda _m: None, args.can_clock)
+            if args.vehicle == "fj":
+                return open_fj(port, args.adapter, lambda _m: None, args.can_clock)
+            return connect(port, not args.normal_logic, args.byte_order, lambda _m: None)
+        sys.exit(ai_assistant.run_ask_cli(args.ask, args.vehicle, port=args.cli or "", adapter=args.adapter,
+                                         as_json=args.json, open_link=_open))
+
+    if args.manuals is not None:
+        margs = list(args.manuals)
+        query = ""
+        if margs and margs[0].lower() == "list":
+            query = " ".join(margs[1:])
+            margs = ["list"]
+        sys.exit(manuals.run_manuals_cli(margs, args.vehicle, page=args.page, query=query,
+                                        limit=args.limit, as_json=args.json))
 
     if args.playback:
         pl = SessionPlayer(args.playback)

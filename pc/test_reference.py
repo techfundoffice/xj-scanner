@@ -37,7 +37,13 @@ class TestReferenceFiles(unittest.TestCase):
             with open(path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
 
-            if fname == "sae_dtcs.json":
+            if fname == "fj_pdfs.json":
+                # PDF catalogue (Manuals & PDFs), not a reference-sections file; checked in test_manuals.py
+                for key in ("owners_manuals", "recall_documents", "tsbs"):
+                    self.assertGreater(len(data.get(key, [])), 0, f"{fname}:{key} empty")
+                    for d in data[key]:
+                        _assert_valid_url(self, d.get("url"), f"{fname}:{key}:{d.get('id')}")
+            elif fname == "sae_dtcs.json":
                 _assert_valid_url(self, data.get("source"), f"{fname}:top")
                 codes = data.get("codes", {})
                 self.assertGreater(len(codes), 20)

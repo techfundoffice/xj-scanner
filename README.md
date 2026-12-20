@@ -230,6 +230,41 @@ arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega3
 .venv/bin/python pc/xj_scan.py --vehicle fj --cli auto --adapter can
 ```
 
+## Manuals & PDFs (FJ Cruiser)
+
+The FJ **Reference** tab has a **Manuals & PDFs** section: the 3 official 2012 FJ Cruiser owner's manuals (US, Canada English, Canada French), the 40 NHTSA recall PDFs grouped by campaign, and 237 TSB PDFs (filter by words or component). Each entry has **Open** and **Download**. Downloads are cached in `~/.config/xj-scanner/manuals/fj/cache`. **Add PDF...** copies your own PDFs (for example a service manual you own) into `~/.config/xj-scanner/manuals/fj/` as **My Manuals**. They stay on your computer and are never added to the repo. Some Reference sections link straight to a manual page (fuses p.415, maintenance p.370, engine compartment p.381).
+
+```sh
+python pc/xj_scan.py --manuals                 # list (or: --manuals list brake)
+python pc/xj_scan.py --manuals download om-us
+python pc/xj_scan.py --manuals open om-us --page 415
+```
+
+### For AI agents
+
+The manuals can be turned into a local full-text index (SQLite FTS5) so an agent can look things up with page citations. Text extraction uses `pypdf` or `pdfminer.six` if installed, otherwise `pdftotext` (poppler-utils). The index is stored at `~/.config/xj-scanner/manuals/fj/index.sqlite`, never in the repo.
+
+```sh
+python pc/xj_scan.py --manuals ingest all              # download if needed, extract page by page, chunk, index
+python pc/xj_scan.py --manuals ingest om-us            # one document (also mine:<file>.pdf)
+python pc/xj_scan.py --manuals search "fuse box" --limit 5 --json
+python pc/xj_scan.py --manuals export-jsonl chunks.jsonl
+python pc/xj_scan.py --manuals index-stats
+```
+
+Each JSON result has `doc_id`, `title`, `group`, `page`, `url`, `page_url` (`url#page=N`), `text` and `score`. The Manuals section also has a **Search manual text** box that uses the same index.
+
+## AI assistant
+
+The **Ask** tab is a chat with an AI mechanic's assistant for the 2012 FJ Cruiser. Pick a provider (OpenAI, xAI/Grok, or Custom OpenAI-compatible), check the base URL and model, enter the API key (Show / Test connection), and tick **Save key** to keep it. Type a question and press Enter or **Send**. **Clear** starts over. Answers cite the manuals as clickable `[title p.N](url#page=N)` links, using the manuals index above (run `--manuals ingest all` first). When the scanner is connected or in DEMO, the question also carries the live data on screen, stored/pending/permanent DTCs and the freeze frame. Network calls run in the background so the window stays responsive.
+
+The key comes from the entry, then `OPENAI_API_KEY` / `XAI_API_KEY`, then the OS keyring (optional `pip install keyring`), then `~/.config/xj-scanner/ai.json` (mode 600, only if you ticked Save key). Keys are never logged.
+
+```sh
+python pc/xj_scan.py --ask "Which fuse is for the dome lamp?"
+python pc/xj_scan.py --ask "Why is P0301 set?" --cli DEMO --json   # include simulated live data, DTCs, freeze frame
+```
+
 ## What's in here
 
 | Folder | What |

@@ -38,6 +38,11 @@ py-modules = [
     "xj_shortcuts",
     "summarize_tool",
     "drive_report_tool",
+    "manuals",
+    "manuals_index",
+    "manuals_ui",
+    "ai_assistant",
+    "ai_ui",
 ]
 
 [tool.setuptools.package-dir]
