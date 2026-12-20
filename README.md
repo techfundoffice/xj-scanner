@@ -265,6 +265,54 @@ python pc/xj_scan.py --ask "Which fuse is for the dome lamp?"
 python pc/xj_scan.py --ask "Why is P0301 set?" --cli DEMO --json   # include simulated live data, DTCs, freeze frame
 ```
 
+## Virtual Tuning Tool & Driving Simulator (2012 FJ Cruiser)
+
+This is a **virtual / simulation tuning tool** for the 2012 FJ Cruiser (1GR-FE 4.0L V6 and A750F 5-speed automatic). The editable maps are seeded with representative simulation values (**not** Toyota factory calibration data). It edits an in-memory virtual ECU and **does not reprogram a real vehicle ECU**.
+
+Changing real shift points or engine calibrations requires ECU flash reprogramming with verified calibration data. That work carries **ECU brick risk** and **emissions-law considerations**. Keep a known-good calibration backup, confirm the truck's identity, and follow local emissions rules before any real flash.
+
+**Real-world flash backend:** **VF Tuner (OVTune) WiFlash** (~$99 Laptop+Phone OBDII interface and Windows software) is the documented real-world tool for 2010-2014 FJ Cruiser 1GR-FE/A750F PCM/TCM flashing. **HP Tuners does not support the 2010+ FJ PCM.** Before any real flash, verify the truck's exact **Primary Calibration ID** on VF Tuner's vehicle selector.
+
+- VF Tuner Supported Vehicle List: https://vftuner.com/pages/new-supported-vehicle-list
+- VF Tuner Setup & Guides: https://vftuner.com/pages/end-user-tuning
+- VF Tuner ECU ID Identification Manual: https://cdn.shopify.com/s/files/1/0885/5830/files/ECU_ID_Identification_Manual_PDF.pdf?v=1702466651
+- 1GR-FE / A750F Shift & Lockup Reference: https://tuning.wales/wiki/a/toyota-tacoma-4-0-1gr-fe-hp-tuners-shift-and-lockup-logging
+
+The virtual editor exposes 12 calibration blocks:
+
+| Block | What it holds |
+|---|---|
+| `shift_upshift` | Upshift speeds (mph vs throttle %) |
+| `shift_downshift` | Downshift speeds (mph vs throttle %) |
+| `tcc_lockup` | Torque-converter lock-up apply/release speeds |
+| `line_pressure` | Shift firmness / line-pressure offset |
+| `throttle_torque` | Requested torque vs pedal % |
+| `fuel_afr` | Target lambda vs RPM and load |
+| `ignition_timing` | Spark advance vs RPM and load |
+| `vvt_cam_timing` | Dual VVT-i intake/exhaust cam targets |
+| `idle_control` | Idle RPM vs coolant temperature |
+| `cold_start_enrichment` | Cranking and post-start fuel enrichment |
+| `knock_correction` | Knock retard limits |
+| `vsc_atrac` | VSC / A-TRAC slip thresholds |
+
+**Experimental Test Vehicle mode** is on by default for the FJ profile, so the virtual maps can be edited without a password. Toggle it off to engage the password gate: the first unlock stores a salted PBKDF2-HMAC-SHA256 hash in `~/.config/xj-scanner/tuning.json` (mode 600). Real-ECU writes stay refused even while Experimental Test Vehicle mode is on.
+
+The default virtual profile uses **295/75R17** tires (34.42 in) and a **3.73** axle. The tire / speedometer calculator reports speedometer correction, revs per mile, effective final drive, and indicated-vs-actual speed, and can recommend scaled shift and TCC speeds for that tire size versus the stock 265/70R17 / 3.73 setup.
+
+The **Driving Simulator** is driven live by the active virtual tune. Throttle, brake, gear range, grade, and payload change the simulated FJ, and a map edit (shift point, fuel, spark, limiters) shows up on the next simulator steps. Recordings save and reload as JSON.
+
+CLI examples (DEMO is the simulated FJ; a real serial port is refused):
+
+```sh
+python pc/xj_scan.py --vehicle fj --cli DEMO --tuning show --json
+python pc/xj_scan.py --vehicle fj --cli DEMO --tuning recommend-tires --json
+python pc/xj_scan.py --vehicle fj --cli DEMO --tuning export /tmp/fj_tune.json
+python pc/xj_scan.py --vehicle fj --cli DEMO --tuning apply /tmp/fj_tune.json
+python pc/xj_scan.py --vehicle fj --cli DEMO --tuning unlock          # uses XJ_TUNING_PASSWORD
+python pc/xj_scan.py --vehicle fj --cli DEMO --tuning apply /tmp/fj_tune.json --lock-password
+python pc/test_virtual_tuning.py
+```
+
 ## What's in here
 
 | Folder | What |
