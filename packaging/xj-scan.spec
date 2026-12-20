@@ -34,6 +34,8 @@ a = Analysis(
         'summarize_tool',
         'drive_report_tool',
         'tkinter',
+        'shift_log',
+        'shift_ui',
         'tkinter.ttk',
         'tkinter.messagebox',
         'serial',

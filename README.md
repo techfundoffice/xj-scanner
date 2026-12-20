@@ -230,6 +230,17 @@ arduino-cli compile --upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega3
 .venv/bin/python pc/xj_scan.py --vehicle fj --cli auto --adapter can
 ```
 
+## Shift Log (FJ Cruiser)
+
+The **Shift Log** tab records where the 2012 FJ Cruiser's A750F 5-speed automatic shifts. It is **read-only**: it only reads rpm, vehicle speed, throttle, accelerator pedal (if supported), engine load, gear and torque-converter lock-up (`21 85`) and ATF temperature (`21 82`). It never writes to the vehicle and never resets adaptations. Changing shift points needs ECU reprogramming, which this app does not do.
+
+Connect (DEMO works), open **Shift Log** and press **Start**. Each upshift, downshift, lock-up engage and lock-up release is listed with the time, gears, RPM before and after, mph and km/h, throttle, pedal, load, ATF temperature and lock-up state. The summary groups shifts (1->2, 2->3, ...) by throttle band (light < 20%, medium 20-45%, heavy > 45%) with average, minimum and maximum RPM and mph. **Stop**, **Clear**, **Export CSV...** and **Export JSON...** are on the same bar. **From recording...** builds the same log from a session saved with **Record session** (keep gear and lock-up ticked when recording). Shifts are detected from the gear PID; if `21 85` does not answer, the gear is inferred from the RPM / speed ratio instead (lock-up events need the PID). The DEMO simulator drives a repeating 80 s A750F cycle with upshifts, downshifts, a kickdown and lock-up.
+
+```sh
+python pc/xj_scan.py --cli DEMO --shift-log --seconds 80 --export fj-shifts   # writes fj-shifts.csv and fj-shifts.json
+python pc/xj_scan.py --shift-log --playback pc/logs/fj-session-XXXX.jsonl     # analyze a recorded session
+```
+
 ## Manuals & PDFs (FJ Cruiser)
 
 The FJ **Reference** tab has a **Manuals & PDFs** section: the 3 official 2012 FJ Cruiser owner's manuals (US, Canada English, Canada French), the 40 NHTSA recall PDFs grouped by campaign, and 237 TSB PDFs (filter by words or component). Each entry has **Open** and **Download**. Downloads are cached in `~/.config/xj-scanner/manuals/fj/cache`. **Add PDF...** copies your own PDFs (for example a service manual you own) into `~/.config/xj-scanner/manuals/fj/` as **My Manuals**. They stay on your computer and are never added to the repo. Some Reference sections link straight to a manual page (fuses p.415, maintenance p.370, engine compartment p.381).

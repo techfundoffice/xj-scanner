@@ -197,6 +197,10 @@ class Worker(threading.Thread):
         self.show_raw = False
         self.vehicle = "xj"
         self.by_pid = PARAMS_BY_PID
+        # Shift Log (FJ, read-only): polls its own small PID set while active.
+        self.shift_active = False
+        self.shift_sampler = None
+        self.shift_detector = None
 
     def info(self, text):
         self.events.put(("info", text))
@@ -208,7 +212,7 @@ class Worker(threading.Thread):
     def run(self):
         while True:
             try:
-                cmd, arg = self.commands.get(timeout=0.01 if self.live else 0.2)
+                cmd, arg = self.commands.get(timeout=0.01 if (self.live or self.shift_active) else 0.2)
                 self.handle(cmd, arg)
             except queue.Empty:
                 pass
@@ -216,6 +220,10 @@ class Worker(threading.Thread):
                 self.info(f"ERROR: {e}")
             except Exception as e:  # keep the worker alive whatever happens
                 self.info(f"ERROR: {type(e).__name__}: {e}")
+            if self.shift_active and self.link:
+                self.shift_poll()
+            elif self.shift_active and not self.link:
+                self.stop_shift_log()
             if self.live and self.link:
                 self.poll_once()
 
@@ -256,6 +264,24 @@ class Worker(threading.Thread):
                 self.info(f"Saved session ({self.log.frame_count} frames): {self.log.jsonl_path}")
                 self.log = None
             self.events.put(("logging", self.log is not None))
+        elif cmd == "shift_log":
+            if arg:
+                if self.link is None:
+                    self.info("Connect first.")
+                elif self.vehicle != "fj":
+                    self.info("The Shift Log is for the 2012 Toyota FJ Cruiser.")
+                else:
+                    import shift_log
+                    self.shift_sampler = shift_log.ShiftSampler(self.link)
+                    self.shift_detector = shift_log.ShiftDetector()
+                    self.shift_active = True
+                    self.shift_count = 0
+                    self.shift_t = time.monotonic()
+                    self.info("Shift Log started (read-only): polling rpm, speed, throttle, pedal, load, "
+                              "gear/lock-up (21 85) and ATF temp (21 82).")
+                    self.events.put(("shift_state", (True, self.shift_sampler.gear_source)))
+            else:
+                self.stop_shift_log()
         elif cmd == "show_raw":
             self.show_raw = bool(arg)
         elif self.link is None:
@@ -335,7 +361,30 @@ class Worker(threading.Thread):
             self.events.put(("mode06", m6))
             self.info(f"Mode 06 updated ({len(m6.get('tests', []))} tests).")
 
+    def stop_shift_log(self):
+        if not self.shift_active:
+            return
+        self.shift_active = False
+        if self.shift_detector is not None:
+            tail = self.shift_detector.flush()
+            if tail:
+                self.events.put(("shift_events", tail))
+        source = self.shift_sampler.gear_source if self.shift_sampler else None
+        self.events.put(("shift_state", (False, source)))
+        self.info("Shift Log stopped.")
+
+    def shift_poll(self):
+        s = self.shift_sampler.sample()
+        self.shift_count += 1
+        el = time.monotonic() - self.shift_t
+        s["rate"] = self.shift_count / el if el > 0 else 0.0
+        self.events.put(("shift_sample", s))
+        evs = self.shift_detector.feed(s)
+        if evs:
+            self.events.put(("shift_events", evs))
+
     def disconnect(self):
+        self.stop_shift_log()
         self.live = False
         if self.log:
             self.handle("log", False)
@@ -878,6 +927,11 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
     # Ask tab: AI mechanic assistant (FJ manuals retrieval + OpenAI-compatible chat)
     ask_tab = ttk.Frame(nb, padding=2)
     nb.add(ask_tab, text="Ask")
+
+    # Shift Log tab (FJ, read-only): shifts and torque converter lock-up
+    from shift_ui import ShiftLogPanel
+    shift_panel = ShiftLogPanel(nb, worker, state, current_vehicle, say=say)
+    nb.add(shift_panel, text="Shift Log")
     ask_cache = {"dtcs": {}, "freeze_frame": "", "health_read": False}
 
     def ai_snapshot():
@@ -948,6 +1002,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
             raw_var.set("14 0A")
         live_stats.reset()
         pro_tabs.clear_views()
+        shift_panel.set_vehicle(vid)
         presets = presets_for_vehicle(vid)
         preset_box["values"] = list(presets.keys())
         preset_var.set("Default")
@@ -1116,6 +1171,7 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                     pause_btn["text"] = "Pause"
                     pause_btn["state"] = "disabled"
                 pro_tabs.set_connected(data)
+                shift_panel.set_connected(data)
                 rate_var.set("Connected" if data else "Not connected")
             elif kind == "live":
                 state["live"] = data
@@ -1169,6 +1225,12 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
                 pro_tabs.update_freeze_frame(data)
             elif kind == "mode06":
                 pro_tabs.update_mode06(data)
+            elif kind == "shift_state":
+                shift_panel.handle_state(data)
+            elif kind == "shift_sample":
+                shift_panel.handle_sample(data)
+            elif kind == "shift_events":
+                shift_panel.handle_events(data)
             elif kind == "dtc_read":
                 last_read_dtcs.clear()
                 last_read_dtcs.extend(data)
@@ -1187,6 +1249,8 @@ def run_gui(initial_vehicle=DEFAULT_VEHICLE, initial_tab="live"):
         nb.select(ref_tab)
     elif initial_tab == "ask":
         nb.select(ask_tab)
+    elif initial_tab == "shift":
+        nb.select(shift_panel)
     pump()
     root.mainloop()
 
@@ -1234,6 +1298,12 @@ def main():
                     help="with --cli: run Auto Health Check and export HTML, JSON, and CSV reports to PATH")
     ap.add_argument("--playback", metavar="FILE",
                     help="play back a recorded .jsonl session log in the terminal and exit")
+    ap.add_argument("--shift-log", action="store_true",
+                    help="FJ only, read-only: log transmission shifts and torque converter lock-up "
+                         "(with --cli PORT|DEMO, or --playback FILE to analyze a recording)")
+    ap.add_argument("--export", metavar="PATH", default=None,
+                    help="with --shift-log: write the events and summary to PATH (.csv, .json, or both "
+                         "when PATH has no extension)")
     ap.add_argument("--reference", nargs="?", const="all", default=None, metavar="SECTION",
                     help="print mechanic reference for the selected vehicle (optional section name, e.g. fluids, dtcs) and exit")
     ap.add_argument("--manuals", nargs="*", default=None, metavar="ACTION",
@@ -1287,6 +1357,18 @@ def main():
             margs = ["list"]
         sys.exit(manuals.run_manuals_cli(margs, args.vehicle, page=args.page, query=query,
                                         limit=args.limit, as_json=args.json))
+
+    if args.shift_log:
+        if args.vehicle != "fj":
+            sys.exit("--shift-log is for the 2012 Toyota FJ Cruiser (--vehicle fj, the default).")
+        import shift_log
+        if not args.cli and not args.playback:
+            sys.exit("--shift-log needs --cli PORT (or --cli DEMO), or --playback FILE.")
+        try:
+            sys.exit(shift_log.run_shift_log_cli(args.cli, args.adapter, args.seconds, args.export,
+                                                 args.can_clock, playback=args.playback))
+        except LinkError as e:
+            sys.exit(f"ERROR: {e}")
 
     if args.playback:
         pl = SessionPlayer(args.playback)
