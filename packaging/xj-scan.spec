@@ -24,6 +24,7 @@ a = Analysis(
     datas=[
         (os.path.join(here, 'icons', 'xj-scan-xj.svg'), 'packaging/icons'),
         (os.path.join(here, 'icons', 'xj-scan-trx.svg'), 'packaging/icons'),
+        (os.path.join(pc_dir, 'reference', 'fj_tuning_maps.json'), 'reference'),
     ],
     hiddenimports=[
         'trx_obd',
@@ -36,6 +37,15 @@ a = Analysis(
         'tkinter',
         'shift_log',
         'shift_ui',
+        'virtual_tuning',
+        'tuning_ui',
+        'fj_simulator',
+        'sim_ui',
+        'fj_plus_store',
+        'maintenance',
+        'trip_log',
+        'dtc_history',
+        'fj_plus_ui',
         'tkinter.ttk',
         'tkinter.messagebox',
         'serial',
