@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xj-scanner"
-version = "0.4.0"
+version = "0.4.1"
 description = "Read engine data from a 2012 Toyota FJ Cruiser (default), a 2023 Ram 1500 TRX, or a 1991-95 Jeep Cherokee"
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }
