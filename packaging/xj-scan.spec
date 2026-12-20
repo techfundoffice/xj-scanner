@@ -24,7 +24,11 @@ a = Analysis(
     datas=[
         (os.path.join(here, 'icons', 'xj-scan-xj.svg'), 'packaging/icons'),
         (os.path.join(here, 'icons', 'xj-scan-trx.svg'), 'packaging/icons'),
-        (os.path.join(pc_dir, 'reference', 'fj_tuning_maps.json'), 'reference'),
+        # Runtime data files. Frozen modules resolve __file__ under sys._MEIPASS,
+        # so top-level pc/*.json go to the bundle root ('.') and pc/reference/*.json
+        # go to 'reference/', matching the repo layout the loaders expect.
+        (os.path.join(pc_dir, 'fj_enhanced_pids.json'), '.'),
+        (os.path.join(pc_dir, 'reference', '*.json'), 'reference'),
     ],
     hiddenimports=[
         'trx_obd',
